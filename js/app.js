@@ -116,7 +116,7 @@
   ];
   function applyTheme() {
     const t = THEMES.find(x => x.id === S.settings.theme) || THEMES[0];
-    document.documentElement.dataset.theme = t.id;
+    document.documentElement.dataset.sgt = t.id;
     const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t.c[0];
   }
 
