@@ -237,6 +237,71 @@
     return wrap([0, 0, W, 110], b, '袋の中の玉');
   }
 
+
+  // ---------- science figures ----------
+  // 回路 spec: {t:'circuit', k:'series'|'parallel', R:['10Ω','20Ω'], E:'6V', A:true, V:0|1}
+  function circuit(sp) {
+    const W = 300, H = 190; let b = '';
+    const res = (x, y, lab, vert) => (vert ? `<rect x="${x - 9}" y="${y - 22}" width="18" height="44" rx="2" class="fl" style="fill:var(--bg2)"/>` + txt(x + 26, y, lab, 'ft fs') : `<rect x="${x - 24}" y="${y - 9}" width="48" height="18" rx="2" class="fl" style="fill:var(--bg2)"/>` + txt(x, y - 20, lab, 'ft fs'));
+    const meter = (x, y, ch) => `<circle cx="${x}" cy="${y}" r="13" class="fl" style="fill:var(--bg2)"/>` + txt(x, y + 1, ch, 'ft');
+    const R = sp.R || ['R₁', 'R₂'];
+    if (sp.k === 'parallel') {
+      b += `<polyline points="40,40 40,165 260,165 260,40" class="fl" fill="none"/>`;
+      b += `<line x1="40" y1="40" x2="90" y2="40" class="fl"/><line x1="210" y1="40" x2="260" y2="40" class="fl"/>`;
+      b += `<polyline points="90,40 90,22 210,22 210,40" class="fl" fill="none"/><polyline points="90,40 90,88 210,88 210,40" class="fl" fill="none"/>`;
+      b += res(150, 22, R[0]) + res(150, 88, R[1]);
+      b += `<circle cx="90" cy="40" r="3" class="fpt"/><circle cx="210" cy="40" r="3" class="fpt"/>`;
+    } else {
+      b += `<rect x="40" y="40" width="220" height="125" class="fl" fill="none"/>`;
+      b += res(105, 40, R[0]) + (R[1] ? res(195, 40, R[1]) : '');
+    }
+    // battery (bottom center)
+    b += `<line x1="138" y1="165" x2="162" y2="165" style="stroke:var(--bg2);stroke-width:4"/><line x1="143" y1="150" x2="143" y2="180" class="fl"/><line x1="157" y1="157" x2="157" y2="173" class="fl" style="stroke-width:3.4"/>`;
+    b += txt(150, 140, sp.E || '電源', 'ft fs') + txt(135, 186, '+', 'ft ftiny') + txt(166, 186, '−', 'ft ftiny');
+    if (sp.A) b += meter(40, 102, 'A');
+    return wrap([0, 0, W, H + 6], b, sp.k === 'parallel' ? '並列回路の図' : '直列回路の図');
+  }
+  // 凸レンズ spec: {t:'lens', d: 物体の位置（焦点距離の何倍か）}
+  function lens(sp) {
+    const W = 320, H = 150, cx = 160, cy = 80, f = 46; let b = '';
+    b += `<line x1="8" y1="${cy}" x2="${W - 8}" y2="${cy}" class="fl fd"/>`;
+    b += `<ellipse cx="${cx}" cy="${cy}" rx="9" ry="58" class="fl" style="fill:var(--ac-soft)"/>`;
+    [-2, -1, 1, 2].forEach(k => { const x = cx + k * f; b += `<line x1="${x}" y1="${cy - 4}" x2="${x}" y2="${cy + 4}" class="fl"/>` + txt(x, cy + 15, Math.abs(k) === 1 ? '焦点' : '2倍', 'ft ftiny'); });
+    if (sp.d) { const x = cx - sp.d * f; b += `<line x1="${x}" y1="${cy}" x2="${x}" y2="${cy - 34}" class="fl" style="stroke:var(--ac);stroke-width:2.6"/><path d="M${x - 6},${cy - 26} L${x},${cy - 36} L${x + 6},${cy - 26}" class="fl" style="stroke:var(--ac)" fill="none"/>` + txt(x, cy - 46, '物体', 'ft fs'); }
+    b += txt(cx, 12, '凸レンズ', 'ft fs');
+    return wrap([0, 0, W, H], b, '凸レンズと物体の位置');
+  }
+  // グラフ spec: {t:'xy', xl, yl, xmax, ymax, xs, ys, pts:[[x,y]], line:true}
+  function xy(sp) {
+    const W = 300, H = 210, pl = 44, pb = 36, pt = 14, pr = 14; const iw = W - pl - pr, ih = H - pt - pb;
+    const X = v => pl + v / sp.xmax * iw, Y = v => pt + ih - v / sp.ymax * ih;
+    let b = '';
+    for (let v = 0; v <= sp.xmax + 1e-9; v += sp.xs) b += `<line x1="${r1(X(v))}" y1="${pt}" x2="${r1(X(v))}" y2="${pt + ih}" class="fg"/>` + txt(X(v), pt + ih + 12, String(+v.toFixed(2)), 'ft ftiny');
+    for (let v = 0; v <= sp.ymax + 1e-9; v += sp.ys) b += `<line x1="${pl}" y1="${r1(Y(v))}" x2="${pl + iw}" y2="${r1(Y(v))}" class="fg"/>` + txt(pl - 8, Y(v), String(+v.toFixed(2)), 'ft ftiny', 'end');
+    b += `<line x1="${pl}" y1="${pt + ih}" x2="${pl + iw}" y2="${pt + ih}" class="fl"/><line x1="${pl}" y1="${pt}" x2="${pl}" y2="${pt + ih}" class="fl"/>`;
+    b += txt(pl + iw / 2, H - 6, sp.xl, 'ft fs') + `<text x="12" y="${pt + ih / 2}" class="ft fs" text-anchor="middle" dominant-baseline="central" transform="rotate(-90 12 ${pt + ih / 2})">${esc(sp.yl)}</text>`;
+    const P = sp.pts || [];
+    if (sp.line && P.length) b += `<polyline points="${P.map(p => r1(X(p[0])) + ',' + r1(Y(p[1]))).join(' ')}" class="fc" fill="none"/>`;
+    P.forEach(p => { b += `<circle cx="${r1(X(p[0]))}" cy="${r1(Y(p[1]))}" r="3.6" class="fpt"/>`; });
+    return wrap([0, 0, W, H], b, sp.label || 'グラフ');
+  }
+  // 公転の図 spec: {t:'orbit', lab:['A','B','C','D'], c:'太陽', o:'地球', sub:['春分','夏至',...]}
+  function orbit(sp) {
+    const W = 300, H = 230, cx = 150, cy = 115, rx = 110, ry = 82; let b = '';
+    b += `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" class="fl fd"/>`;
+    b += `<circle cx="${cx}" cy="${cy}" r="20" style="fill:var(--warn);opacity:.9"/>` + txt(cx, cy, sp.c || '太陽', 'ft fs');
+    const lab = sp.lab || ['A', 'B', 'C', 'D'];
+    const n = lab.length;
+    lab.forEach((l, k) => {
+      const a = Math.PI / 2 - k * 2 * Math.PI / n; // A: 手前（下）から反時計回り（公転の向き）
+      const x = cx + rx * Math.cos(a), y = cy + ry * Math.sin(a);
+      b += `<circle cx="${r1(x)}" cy="${r1(y)}" r="9" style="fill:var(--c-ma)"/>` + txt(x + (Math.cos(a) * 22), y + (Math.sin(a) * 18), l, 'ft fv');
+    });
+    b += `<path d="M${cx + rx - 4},${cy - 18} l4,-12 l6,10" class="fl" fill="none"/>`;
+    b += txt(cx, 12, '北極側から見た図（反時計回りに公転）', 'ft ftiny');
+    return wrap([0, 0, W, H], b, '公転の図');
+  }
+
   function render(sp) {
     if (!sp) return '';
     try {
@@ -248,6 +313,10 @@
         case 'box': return box(sp);
         case 'table': return table(sp);
         case 'balls': return balls(sp);
+        case 'circuit': return circuit(sp);
+        case 'lens': return lens(sp);
+        case 'xy': return xy(sp);
+        case 'orbit': return orbit(sp);
         default: return '';
       }
     } catch (e) { return ''; }

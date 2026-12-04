@@ -150,10 +150,14 @@ var SG = (typeof window !== 'undefined' ? (window.SG = window.SG || {}) : (globa
     return parts.map((p, i) => (/^[a-z]=/.test(p) ? p : vars[i] + '=' + p)).sort().join(',');
   }
   // check a user answer against a question
+  const UNIT_RE = /(g\/cm3|kg\/m3|g\/m3|n\/m2|hpa|pa|kwh|wh|km\/h|km\/s|m\/s|cm\/s|ma|kj|j|w|v|a|ω|ohm|n|c|%|kg|mg|g|cm3|cm2|cm|mm|km|m|秒後|秒間|秒|分間|分の1|分|時間|時|倍|回|個|hz|ml|l|度|年|日|光年|万km|億km|人|本|ppm|個体)$/;
+  const numEq = (a, b) => { if (!/^-?\d+(\.\d+)?$/.test(a) || !/^-?\d+(\.\d+)?$/.test(b)) return false; return Math.abs(parseFloat(a) - parseFloat(b)) < 1e-9; };
   function check(q, user) {
     const inp = q.inp || 'math';
-    const u = norm(user, inp);
+    let u = norm(user, inp);
+    if (inp === 'num') { u = u.replace(/^約/, '').replace(UNIT_RE, '').replace(/^約/, ''); }
     if (!u) return false;
+    if (inp === 'num') { for (const a of [ascii(q.a)].concat(q.acc || [])) { const na = norm(a, inp); if (u === na || numEq(u, na)) return true; } return false; }
     const acc = [ascii(q.a)].concat(q.acc || []);
     for (const a of acc) {
       const na = norm(a, inp);
@@ -203,20 +207,90 @@ var SG = (typeof window !== 'undefined' ? (window.SG = window.SG || {}) : (globa
     return pad(h) + ':' + pad(m) + ':' + pad(s);
   }
 
-  // ---------- storage (falls back to memory) ----------
-  const KEY = 'studygo.v1';
-  let mem = null;
+  // ---------- storage ----------
+  // 1) localStorage（本体＋30秒ごとのバックアップ） 2) IndexedDB のミラー 3) どれも使えないときはメモリ
+  const KEY = 'studygo.v1', BAK = 'studygo.v1.bak';
+  const IDB_NAME = 'studygo', IDB_STORE = 'kv';
+  let mem = null, lastStr = null, lastBak = 0;
+  const st = { local: true, idb: false, persisted: false, last: 0, err: '', restored: '' };
+  const ls = () => { try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (e) { return null; } };
+  const parseObj = s => { if (!s) return null; try { const o = JSON.parse(s); return o && typeof o === 'object' && !Array.isArray(o) ? o : null; } catch (e) { return null; } };
+
+  let idbP = null, idbTimer = null, idbPending = null;
+  function idb() {
+    if (idbP) return idbP;
+    idbP = new Promise(res => {
+      try {
+        if (typeof indexedDB === 'undefined') { res(null); return; }
+        const rq = indexedDB.open(IDB_NAME, 1);
+        rq.onupgradeneeded = () => { try { rq.result.createObjectStore(IDB_STORE); } catch (e) { /* exists */ } };
+        rq.onsuccess = () => { st.idb = true; res(rq.result); };
+        rq.onerror = () => res(null);
+        rq.onblocked = () => res(null);
+      } catch (e) { res(null); }
+    });
+    return idbP;
+  }
+  async function flushIdb() {
+    const s = idbPending; if (s === null) return; idbPending = null;
+    const db = await idb(); if (!db) return;
+    try { const tx = db.transaction(IDB_STORE, 'readwrite'); tx.objectStore(IDB_STORE).put(s, 'state'); tx.onerror = () => { st.idb = false; }; } catch (e) { st.idb = false; }
+  }
+  function idbPut(s) { idbPending = s; clearTimeout(idbTimer); idbTimer = setTimeout(flushIdb, 1200); }
+
   const store = {
-    ok: true,
+    status: st,
+    get ok() { return st.local || st.idb; },
+    // 同期読みこみ。本体がこわれていたらバックアップから
     load() {
-      try { const s = localStorage.getItem(KEY); return s ? JSON.parse(s) : null; }
-      catch (e) { this.ok = false; return mem; }
+      const L = ls(); if (!L) { st.local = false; return mem; }
+      let o = null;
+      try { o = parseObj(L.getItem(KEY)); } catch (e) { st.local = false; }
+      if (!o) { try { o = parseObj(L.getItem(BAK)); if (o) st.restored = 'backup'; } catch (e) { /* ignore */ } }
+      if (o) lastStr = JSON.stringify(o);
+      return o || mem;
     },
+    // IndexedDB にあるデータ（非同期）
+    async loadIdb() {
+      const db = await idb(); if (!db) return null;
+      return new Promise(res => {
+        try { const rq = db.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).get('state'); rq.onsuccess = () => res(parseObj(rq.result)); rq.onerror = () => res(null); } catch (e) { res(null); }
+      });
+    },
+    // 保存。成功したら true
     save(obj) {
-      mem = obj;
-      try { localStorage.setItem(KEY, JSON.stringify(obj)); } catch (e) { this.ok = false; }
+      mem = obj; obj._saved = Date.now();
+      let s; try { s = JSON.stringify(obj); } catch (e) { st.err = 'stringify'; return false; }
+      const L = ls(); let ok = false;
+      if (L) {
+        try {
+          if (lastStr && lastStr !== s && Date.now() - lastBak > 30000) {
+            try { L.setItem(BAK, lastStr); lastBak = Date.now(); } catch (e) { try { L.removeItem(BAK); } catch (e2) { /* ignore */ } }
+          }
+          L.setItem(KEY, s); ok = true; st.local = true; st.err = '';
+        } catch (e) { st.local = false; st.err = (e && e.name) || 'error'; }
+      } else st.local = false;
+      lastStr = s; st.last = obj._saved;
+      idbPut(s);
+      return ok;
     },
-    clear() { mem = null; try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ } }
+    // ページを離れるときなど、すぐ書き出す
+    flush() { if (idbPending !== null) { clearTimeout(idbTimer); flushIdb(); } },
+    // ブラウザに「消さないで」とお願いする
+    async persist() {
+      try {
+        if (typeof navigator !== 'undefined' && navigator.storage && navigator.storage.persist) {
+          st.persisted = (await navigator.storage.persisted()) || (await navigator.storage.persist());
+        }
+      } catch (e) { /* ignore */ }
+      return st.persisted;
+    },
+    clear() {
+      mem = null; lastStr = null;
+      const L = ls(); if (L) { try { L.removeItem(KEY); L.removeItem(BAK); } catch (e) { /* ignore */ } }
+      idbPending = null; clearTimeout(idbTimer);
+      idb().then(db => { if (!db) return; try { db.transaction(IDB_STORE, 'readwrite').objectStore(IDB_STORE).delete('state'); } catch (e) { /* ignore */ } });
+    }
   };
 
   Object.assign(SG, {

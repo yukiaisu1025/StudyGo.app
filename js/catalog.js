@@ -5,7 +5,8 @@
   const SUBJECTS = [
     { id: 'ja', name: '国語', short: '国', color: 'var(--c-ja)' },
     { id: 'ma', name: '数学', short: '数', color: 'var(--c-ma)' },
-    { id: 'en', name: '英語', short: '英', color: 'var(--c-en)' }
+    { id: 'en', name: '英語', short: '英', color: 'var(--c-en)' },
+    { id: 'sc', name: '理科', short: '理', color: 'var(--c-sc)' }
   ];
   const U = (id, sub, grade, name, n, opt) => Object.assign({ id, sub, grade, name, n, und: true, nyushi: false }, opt || {});
   const UNITS = [
@@ -49,16 +50,39 @@
     U('e3-rel', 'en', 3, '関係代名詞（後置修飾含む）', 80, { short: '関係代名詞' }),
     U('e3-subj', 'en', 3, '仮定法', 100),
     U('e3-indq', 'en', 3, '間接疑問文', 100),
-    U('e-nyushi', 'en', 9, '高校入試', 200, { nyushi: true })
+    U('e-nyushi', 'en', 9, '高校入試（自由英作文つき）', 230, { nyushi: true, short: '高校入試', essay: true }),
+
+    // 理科（field: 物理・化学・生物・地学）
+    U('s1-light', 'sc', 1, '光と音', 100, { field: '物理' }),
+    U('s1-force', 'sc', 1, '力と圧力', 100, { field: '物理' }),
+    U('s1-matter', 'sc', 1, '物質のすがた', 100, { field: '化学' }),
+    U('s1-sol', 'sc', 1, '気体・水溶液・状態変化', 120, { field: '化学' }),
+    U('s1-bio', 'sc', 1, '生物の観察・植物のつくりとはたらき', 150, { field: '生物', short: '生物の観察・植物' }),
+    U('s1-earth', 'sc', 1, '火山・地震・地層', 100, { field: '地学' }),
+    U('s2-elec', 'sc', 2, '電流・電流と磁界', 60, { field: '物理' }),
+    U('s2-chem', 'sc', 2, '化学変化と原子・分子（酸化と還元・質量保存）', 130, { field: '化学', short: '化学変化と原子・分子' }),
+    U('s2-bio', 'sc', 2, '細胞・動物のからだ・生物のなかま', 120, { field: '生物' }),
+    U('s2-weather', 'sc', 2, '天気とその変化（気象観測・前線）', 60, { field: '地学', short: '天気とその変化' }),
+    U('s3-motion', 'sc', 3, '物体の運動と力', 80, { field: '物理' }),
+    U('s3-energy', 'sc', 3, '仕事とエネルギー', 50, { field: '物理' }),
+    U('s3-tech', 'sc', 3, '科学技術と人間', 60, { field: '物理' }),
+    U('s3-ion', 'sc', 3, '化学変化とイオン', 80, { field: '化学' }),
+    U('s3-battery', 'sc', 3, '電池・酸', 40, { field: '化学' }),
+    U('s3-neut', 'sc', 3, 'アルカリと中和', 60, { field: '化学' }),
+    U('s3-bio', 'sc', 3, '生殖・遺伝・進化・生物のつながり', 150, { field: '生物', short: '生殖・遺伝・進化' }),
+    U('s3-space', 'sc', 3, '地球と宇宙（日周・年周運動・太陽系・恒星）', 150, { field: '地学', short: '地球と宇宙' }),
+    U('s3-nature', 'sc', 3, '自然と人間', 100, { field: '地学' }),
+    U('s-nyushi', 'sc', 9, '入試', 280, { nyushi: true })
   ];
   const UNIT = {}; UNITS.forEach(u => { UNIT[u.id] = u; });
   const UNIT_NAMES = {}; UNITS.forEach(u => { UNIT_NAMES[u.id] = u.short || u.name; });
   const SUBJ = {}; SUBJECTS.forEach(s => { SUBJ[s.id] = s; });
-  const gradeLabel = (u) => (u.grade === 0 ? '全学年' : u.grade === 9 ? (u.sub === 'en' ? '特別' : '入試') : u.grade + '年');
+  const gradeLabel = (u) => (u.grade === 0 ? '全学年' : u.grade === 9 ? ((u.sub === 'en' || u.sub === 'sc') ? '特別' : '入試') : u.grade + '年');
 
   function genFor(u) {
     if (u.sub === 'ja') return SG.kokuGen[u.id];
     if (u.sub === 'ma') return SG.mathGen[u.id];
+    if (u.sub === 'sc') return SG.sciGen[u.id];
     return SG.engGen[u.id];
   }
   const keyOf = q => SG.plain((q.passage || '').slice(0, 30) + '|' + q.q) + '|' + q.a + (q.fig ? '|' + JSON.stringify(q.fig.L || q.fig.lab || q.fig) : '');

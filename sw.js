@@ -1,7 +1,7 @@
 /* Study Go — offline cache (only used when served over http/https) */
-const CACHE = 'studygo-v1';
+const CACHE = 'studygo-v2';
 const FACES = ['normal', 'smile', 'grin', 'sparkle', 'surprise', 'question', 'sad', 'cry', 'angry', 'shy', 'sleepy', 'wink', 'panic', 'love', 'smug', 'fight'];
-const FILES = ['./', 'index.html', 'css/style.css', 'js/core.js', 'js/figures.js', 'js/catalog.js', 'js/data/math.js', 'js/data/english.js', 'js/data/kokugo.js', 'js/data/lessons.js', 'js/app.js', 'manifest.webmanifest', 'img/icon-192.png', 'img/icon-512.png', 'img/favicon-64.png', 'img/apple-touch-icon.png'].concat(FACES.map(f => `img/fuwarin/${f}.webp`));
+const FILES = ['./', 'index.html', 'css/style.css', 'js/core.js', 'js/essay.js', 'js/figures.js', 'js/catalog.js', 'js/data/math.js', 'js/data/english.js', 'js/data/kokugo.js', 'js/data/science.js', 'js/data/science1.js', 'js/data/science2.js', 'js/data/science3.js', 'js/data/lessons.js', 'js/data/lessons-sc.js', 'js/app.js', 'manifest.webmanifest', 'img/icon-192.png', 'img/icon-512.png', 'img/favicon-64.png', 'img/apple-touch-icon.png'].concat(FACES.map(f => `img/fuwarin/${f}.webp`));
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
