@@ -1,0 +1,13 @@
+/* Study Go — offline cache (only used when served over http/https) */
+const CACHE = 'studygo-v1';
+const FACES = ['normal', 'smile', 'grin', 'sparkle', 'surprise', 'question', 'sad', 'cry', 'angry', 'shy', 'sleepy', 'wink', 'panic', 'love', 'smug', 'fight'];
+const FILES = ['./', 'index.html', 'css/style.css', 'js/core.js', 'js/figures.js', 'js/catalog.js', 'js/data/math.js', 'js/data/english.js', 'js/data/kokugo.js', 'js/data/lessons.js', 'js/app.js', 'manifest.webmanifest', 'img/icon-192.png', 'img/icon-512.png', 'img/favicon-64.png', 'img/apple-touch-icon.png'].concat(FACES.map(f => `img/fuwarin/${f}.webp`));
+self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
+self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
+self.addEventListener('fetch', e => {
+  if (e.request.method !== 'GET') return;
+  const url = new URL(e.request.url);
+  if (url.origin !== location.origin) return;
+  // network first, fall back to cache (so updates show up when online)
+  e.respondWith(fetch(e.request).then(r => { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return r; }).catch(() => caches.match(e.request).then(m => m || caches.match('index.html'))));
+});
