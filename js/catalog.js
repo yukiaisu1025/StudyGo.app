@@ -6,7 +6,8 @@
     { id: 'ja', name: '国語', short: '国', color: 'var(--c-ja)' },
     { id: 'ma', name: '数学', short: '数', color: 'var(--c-ma)' },
     { id: 'en', name: '英語', short: '英', color: 'var(--c-en)' },
-    { id: 'sc', name: '理科', short: '理', color: 'var(--c-sc)' }
+    { id: 'sc', name: '理科', short: '理', color: 'var(--c-sc)' },
+    { id: 'so', name: '社会', short: '社', color: 'var(--c-so)' }
   ];
   const U = (id, sub, grade, name, n, opt) => Object.assign({ id, sub, grade, name, n, und: true, nyushi: false }, opt || {});
   const UNITS = [
@@ -72,17 +73,46 @@
     U('s3-bio', 'sc', 3, '生殖・遺伝・進化・生物のつながり', 150, { field: '生物', short: '生殖・遺伝・進化' }),
     U('s3-space', 'sc', 3, '地球と宇宙（日周・年周運動・太陽系・恒星）', 150, { field: '地学', short: '地球と宇宙' }),
     U('s3-nature', 'sc', 3, '自然と人間', 100, { field: '地学' }),
-    U('s-nyushi', 'sc', 9, '入試', 280, { nyushi: true })
+    U('s-nyushi', 'sc', 9, '入試', 280, { nyushi: true }),
+
+    // 社会（grade 1 = 地理的分野・2 = 歴史的分野・3 = 公民的分野。学年ではなく分野で分ける）
+    U('g-world', 'so', 1, '世界の構成と地域', 60, { field: '地理' }),
+    U('g-climate', 'so', 1, '世界の気候と人々の生活', 80, { field: '地理' }),
+    U('g-regions', 'so', 1, '身近な地域の調査・世界の諸地域', 80, { field: '地理', short: '地域の調査・世界の諸地域' }),
+    U('g-japan', 'so', 1, '日本の構成と地域的特色', 100, { field: '地理' }),
+    U('g-jregion', 'so', 1, '日本の諸地域', 100, { field: '地理' }),
+    U('h-ancient', 'so', 2, '人類の出現・古代文明', 70, { field: '歴史' }),
+    U('h-jomon', 'so', 2, '縄文・弥生・古墳時代', 90, { field: '歴史' }),
+    U('h-asuka', 'so', 2, '飛鳥・奈良・平安時代（律令国家・貴族政治・武士の登場）', 120, { field: '歴史', short: '飛鳥・奈良・平安時代' }),
+    U('h-kamakura', 'so', 2, '鎌倉時代', 60, { field: '歴史' }),
+    U('h-muromachi', 'so', 2, '室町時代（武家政治・元寇・室町文化・戦国時代）', 100, { field: '歴史', short: '室町時代・戦国時代' }),
+    U('h-azuchi', 'so', 2, '安土桃山時代', 60, { field: '歴史' }),
+    U('h-edo', 'so', 2, '江戸時代（幕府・鎖国・身分制度・町人文化・改革）', 125, { field: '歴史', short: '江戸時代' }),
+    U('h-meiji', 'so', 2, '開国・明治維新・自由民権運動・大日本帝国憲法', 100, { field: '歴史', short: '開国〜大日本帝国憲法' }),
+    U('h-taisho', 'so', 2, '日清・日露戦争・近代産業・第一次世界大戦・世界恐慌', 100, { field: '歴史', short: '日清・日露〜世界恐慌' }),
+    U('h-manshu', 'so', 2, '満州事変・日中戦争', 90, { field: '歴史' }),
+    U('h-ww2', 'so', 2, '太平洋戦争・第二次世界大戦', 120, { field: '歴史' }),
+    U('h-postwar', 'so', 2, '戦後の人々・戦後の民主化', 40, { field: '歴史', short: '戦後の民主化' }),
+    U('h-cold', 'so', 2, '冷戦と高度経済成長', 120, { field: '歴史' }),
+    U('h-modern', 'so', 2, '現代の日本と世界', 50, { field: '歴史' }),
+    U('c-society', 'so', 3, '現代社会と私たちのくらし', 150, { field: '公民' }),
+    U('c-const', 'so', 3, '日本国憲法と基本的人権', 150, { field: '公民' }),
+    U('c-politics', 'so', 3, '民主政治と国のしくみ・地方自治', 200, { field: '公民', short: '民主政治・地方自治' }),
+    U('c-economy', 'so', 3, '経済のしくみ', 200, { field: '公民' }),
+    U('c-intl', 'so', 3, '社会保障と国際社会', 150, { field: '公民' }),
+    U('so-nyushi', 'so', 9, '入試', 500, { nyushi: true })
   ];
   const UNIT = {}; UNITS.forEach(u => { UNIT[u.id] = u; });
   const UNIT_NAMES = {}; UNITS.forEach(u => { UNIT_NAMES[u.id] = u.short || u.name; });
   const SUBJ = {}; SUBJECTS.forEach(s => { SUBJ[s.id] = s; });
-  const gradeLabel = (u) => (u.grade === 0 ? '全学年' : u.grade === 9 ? ((u.sub === 'en' || u.sub === 'sc') ? '特別' : '入試') : u.grade + '年');
+  const SO_FIELD = { 1: '地理', 2: '歴史', 3: '公民' };
+  const gradeLabel = (u) => (u.grade === 0 ? '全学年' : u.grade === 9 ? ((u.sub === 'en' || u.sub === 'sc' || u.sub === 'so') ? '特別' : '入試') : u.sub === 'so' ? SO_FIELD[u.grade] : u.grade + '年');
 
   function genFor(u) {
     if (u.sub === 'ja') return SG.kokuGen[u.id];
     if (u.sub === 'ma') return SG.mathGen[u.id];
     if (u.sub === 'sc') return SG.sciGen[u.id];
+    if (u.sub === 'so') return SG.socGen[u.id];
     return SG.engGen[u.id];
   }
   const keyOf = q => SG.plain((q.passage || '').slice(0, 30) + '|' + q.q) + '|' + q.a + (q.fig ? '|' + JSON.stringify(q.fig.L || q.fig.lab || q.fig) : '');

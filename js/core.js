@@ -207,9 +207,40 @@ var SG = (typeof window !== 'undefined' ? (window.SG = window.SG || {}) : (globa
     return pad(h) + ':' + pad(m) + ':' + pad(s);
   }
 
+  // ---------- SHA-256（パスワードの確認用。端末の中だけで使う） ----------
+  const K256 = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+  function utf8(str) { const s = unescape(encodeURIComponent(String(str))); const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b; }
+  function sha256(str) {
+    const m = utf8(str); const l = m.length; const n = ((l + 9 + 63) >> 6) << 6; const b = new Uint8Array(n); b.set(m); b[l] = 0x80;
+    const bits = l * 8; b[n - 4] = bits >>> 24; b[n - 3] = (bits >>> 16) & 255; b[n - 2] = (bits >>> 8) & 255; b[n - 1] = bits & 255; b[n - 5] = Math.floor(l / 0x20000000) & 255;
+    const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]; const w = new Array(64);
+    const rr = (x, k) => (x >>> k) | (x << (32 - k));
+    for (let o = 0; o < n; o += 64) {
+      for (let i = 0; i < 16; i++) w[i] = (b[o + i * 4] << 24) | (b[o + i * 4 + 1] << 16) | (b[o + i * 4 + 2] << 8) | b[o + i * 4 + 3];
+      for (let i = 16; i < 64; i++) { const s0 = rr(w[i - 15], 7) ^ rr(w[i - 15], 18) ^ (w[i - 15] >>> 3), s1 = rr(w[i - 2], 17) ^ rr(w[i - 2], 19) ^ (w[i - 2] >>> 10); w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0; }
+      let [a, bb, c, d, e, f, g, h] = H;
+      for (let i = 0; i < 64; i++) {
+        const t1 = (h + (rr(e, 6) ^ rr(e, 11) ^ rr(e, 25)) + ((e & f) ^ (~e & g)) + K256[i] + w[i]) | 0;
+        const t2 = ((rr(a, 2) ^ rr(a, 13) ^ rr(a, 22)) + ((a & bb) ^ (a & c) ^ (bb & c))) | 0;
+        h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = bb; bb = a; a = (t1 + t2) | 0;
+      }
+      H[0] = (H[0] + a) | 0; H[1] = (H[1] + bb) | 0; H[2] = (H[2] + c) | 0; H[3] = (H[3] + d) | 0; H[4] = (H[4] + e) | 0; H[5] = (H[5] + f) | 0; H[6] = (H[6] + g) | 0; H[7] = (H[7] + h) | 0;
+    }
+    return H.map(x => (x >>> 0).toString(16).padStart(8, '0')).join('');
+  }
+  // パスワード → 確認用の値（ソルトつきでくり返す）
+  function pwHash(pw, salt) { let h = sha256(salt + ':' + pw); for (let i = 0; i < 1500; i++) h = sha256(h + salt); return h; }
+  function newSalt() {
+    const a = new Uint8Array(16);
+    try { (typeof crypto !== 'undefined' && crypto.getRandomValues) ? crypto.getRandomValues(a) : a.forEach((_, i) => { a[i] = Math.floor(Math.random() * 256); }); } catch (e) { a.forEach((_, i) => { a[i] = Math.floor(Math.random() * 256); }); }
+    return Array.from(a).map(x => x.toString(16).padStart(2, '0')).join('');
+  }
+
   // ---------- storage ----------
   // 1) localStorage（本体＋30秒ごとのバックアップ） 2) IndexedDB のミラー 3) どれも使えないときはメモリ
-  const KEY = 'studygo.v1', BAK = 'studygo.v1.bak';
+  // アカウントごとに保存先を分ける（studygo.acc.<id>）。studygo.v1 はアカウント機能より前のデータ
+  const LEGACY = 'studygo.v1', REG = 'studygo.accounts';
+  let KEY = LEGACY, BAK = LEGACY + '.bak', IDBK = 'state';
   const IDB_NAME = 'studygo', IDB_STORE = 'kv';
   let mem = null, lastStr = null, lastBak = 0;
   const st = { local: true, idb: false, persisted: false, last: 0, err: '', restored: '' };
@@ -232,15 +263,44 @@ var SG = (typeof window !== 'undefined' ? (window.SG = window.SG || {}) : (globa
     return idbP;
   }
   async function flushIdb() {
-    const s = idbPending; if (s === null) return; idbPending = null;
+    const p = idbPending; if (p === null) return; idbPending = null;
     const db = await idb(); if (!db) return;
-    try { const tx = db.transaction(IDB_STORE, 'readwrite'); tx.objectStore(IDB_STORE).put(s, 'state'); tx.onerror = () => { st.idb = false; }; } catch (e) { st.idb = false; }
+    try { const tx = db.transaction(IDB_STORE, 'readwrite'); tx.objectStore(IDB_STORE).put(p[1], p[0]); tx.onerror = () => { st.idb = false; }; } catch (e) { st.idb = false; }
   }
-  function idbPut(s) { idbPending = s; clearTimeout(idbTimer); idbTimer = setTimeout(flushIdb, 1200); }
+  function idbPut(s) { idbPending = [IDBK, s]; clearTimeout(idbTimer); idbTimer = setTimeout(flushIdb, 1200); }
+  async function idbGet(k) {
+    const db = await idb(); if (!db) return null;
+    return new Promise(res => {
+      try { const rq = db.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).get(k); rq.onsuccess = () => res(rq.result === undefined ? null : rq.result); rq.onerror = () => res(null); } catch (e) { res(null); }
+    });
+  }
+  function idbDel(k) { idb().then(db => { if (!db) return; try { db.transaction(IDB_STORE, 'readwrite').objectStore(IDB_STORE).delete(k); } catch (e) { /* ignore */ } }); }
+  function idbSet(k, v) { idb().then(db => { if (!db) return; try { db.transaction(IDB_STORE, 'readwrite').objectStore(IDB_STORE).put(v, k); } catch (e) { /* ignore */ } }); }
+  let regMem = null;
 
   const store = {
     status: st,
     get ok() { return st.local || st.idb; },
+    // 使うアカウントを切りかえる（前のアカウントの未保存分は先に書き出す）
+    use(id) {
+      if (idbPending !== null) { clearTimeout(idbTimer); flushIdb(); }
+      KEY = 'studygo.acc.' + id; BAK = KEY + '.bak'; IDBK = 'state:' + id;
+      mem = null; lastStr = null; lastBak = 0; st.restored = ''; st.last = 0;
+    },
+    // アカウント機能より前のセーブデータ（引きつぎ用）
+    legacy() {
+      const L = ls(); let o = null;
+      if (L) { try { o = parseObj(L.getItem(LEGACY)) || parseObj(L.getItem(LEGACY + '.bak')); } catch (e) { o = null; } }
+      return o;
+    },
+    async legacyIdb() { return parseObj(await idbGet('state')); },
+    dropLegacy() { const L = ls(); if (L) { try { L.removeItem(LEGACY); L.removeItem(LEGACY + '.bak'); } catch (e) { /* ignore */ } } idbDel('state'); },
+    // アカウント一覧
+    regLoad() { const L = ls(); let o = null; if (L) { try { o = parseObj(L.getItem(REG)); } catch (e) { o = null; } } return o || regMem; },
+    async regLoadIdb() { return parseObj(await idbGet('accounts')); },
+    regSave(o) { regMem = o; const s = JSON.stringify(o); const L = ls(); if (L) { try { L.setItem(REG, s); } catch (e) { /* ignore */ } } idbSet('accounts', s); },
+    // ほかのアカウントのデータを消す
+    removeAccount(id) { if (idbPending && idbPending[0] === 'state:' + id) { idbPending = null; clearTimeout(idbTimer); } const L = ls(); const k = 'studygo.acc.' + id; if (L) { try { L.removeItem(k); L.removeItem(k + '.bak'); } catch (e) { /* ignore */ } } idbDel('state:' + id); },
     // 同期読みこみ。本体がこわれていたらバックアップから
     load() {
       const L = ls(); if (!L) { st.local = false; return mem; }
@@ -251,12 +311,7 @@ var SG = (typeof window !== 'undefined' ? (window.SG = window.SG || {}) : (globa
       return o || mem;
     },
     // IndexedDB にあるデータ（非同期）
-    async loadIdb() {
-      const db = await idb(); if (!db) return null;
-      return new Promise(res => {
-        try { const rq = db.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).get('state'); rq.onsuccess = () => res(parseObj(rq.result)); rq.onerror = () => res(null); } catch (e) { res(null); }
-      });
-    },
+    async loadIdb() { return parseObj(await idbGet(IDBK)); },
     // 保存。成功したら true
     save(obj) {
       mem = obj; obj._saved = Date.now();
@@ -289,13 +344,13 @@ var SG = (typeof window !== 'undefined' ? (window.SG = window.SG || {}) : (globa
       mem = null; lastStr = null;
       const L = ls(); if (L) { try { L.removeItem(KEY); L.removeItem(BAK); } catch (e) { /* ignore */ } }
       idbPending = null; clearTimeout(idbTimer);
-      idb().then(db => { if (!db) return; try { db.transaction(IDB_STORE, 'readwrite').objectStore(IDB_STORE).delete('state'); } catch (e) { /* ignore */ } });
+      idbDel(IDBK);
     }
   };
 
   Object.assign(SG, {
     hashStr, makeR, rnd, gcd, lcm, MINUS, N, P, D, F, fd, fa, term, ex, SQ, CU, sqrtSimp, sqrtStr,
     norm, normMath, normEn, normJa, toHira, check, esc, fmt, plain, ascii,
-    dayKey, parseDay, addDays, daysBetween, fmtDur, fmtClock, pad, store
+    dayKey, parseDay, addDays, daysBetween, fmtDur, fmtClock, pad, store, sha256, pwHash, newSalt
   });
 })(SG);

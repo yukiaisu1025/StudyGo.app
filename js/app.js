@@ -44,7 +44,38 @@
     schedule: { slots: [] }
   });
   function fill(t, d) { Object.keys(d).forEach(k => { if (t[k] === undefined || t[k] === null && d[k] !== null) t[k] = d[k]; else if (d[k] && typeof d[k] === 'object' && !Array.isArray(d[k]) && typeof t[k] === 'object') fill(t[k], d[k]); }); return t; }
-  let S = fill(SG.store.load() || {}, DEF());
+  let S = DEF();
+
+  // ================= accounts（この端末のアカウント） =================
+  // 一覧は studygo.accounts（＋IndexedDB・クラウド）に保存。パスワードはソルトつきハッシュだけを保存する
+  const regFix = o => {
+    o = o && typeof o === 'object' ? o : {};
+    if (!Array.isArray(o.list)) o.list = []; if (!Array.isArray(o.del)) o.del = [];
+    o.list = o.list.filter(a => a && typeof a.id === 'string' && typeof a.name === 'string' && a.h && a.salt);
+    return o;
+  };
+  let ACC = regFix(SG.store.regLoad());
+  let me = null;
+  const accById = id => ACC.list.find(a => a.id === id) || null;
+  const newId = () => Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
+  function regSave() { SG.store.regSave(ACC); cloudRegQueue(); }
+  // ほかの保存先の一覧と合わせる（変わったら true）
+  function regMerge(o) {
+    o = regFix(o); let ch = false;
+    const del = new Set(ACC.del.concat(o.del));
+    if (del.size !== ACC.del.length) { ACC.del = [...del]; ch = true; }
+    o.list.forEach(a => {
+      if (del.has(a.id)) return;
+      const b = accById(a.id);
+      if (!b) { ACC.list.push(a); ch = true; } else if ((a.u || 0) > (b.u || 0)) { Object.assign(b, a); ch = true; }
+    });
+    const n = ACC.list.length; ACC.list = ACC.list.filter(a => !del.has(a.id)); if (ACC.list.length !== n) ch = true;
+    if (o.mig && !ACC.mig) { ACC.mig = true; ch = true; }
+    return ch;
+  }
+  const SES = 'studygo.session';
+  const sesGet = () => { try { return sessionStorage.getItem(SES); } catch (e) { return null; } };
+  const sesSet = id => { try { if (id) sessionStorage.setItem(SES, id); else sessionStorage.removeItem(SES); } catch (e) { /* ignore */ } };
 
   // ================= save (local + backup + IndexedDB + cloud) =================
   const validState = o => !!(o && typeof o === 'object' && o.study && o.timer && o.settings);
@@ -57,16 +88,17 @@
     Object.keys(o.study.wrong || {}).forEach(u => { o.study.wrong[u] = o.study.wrong[u].slice(-40); });
     return o;
   }
-  const cloud = { st: 'off', doc: null, busy: false, dirty: false, again: false, last: 0, lastStr: null, timer: null };
+  const cloud = { st: 'off', db: null, base: '', reg: null, regTimer: null, legacy: null, doc: null, busy: false, dirty: false, again: false, last: 0, lastStr: null, timer: null };
   function save() {
+    if (!me) return;
     let ok = SG.store.save(S);
     if (!ok && /quota/i.test(SG.store.status.err || '')) { compact(S); ok = SG.store.save(S); if (!ok) { compact(S, true); SG.store.save(S); } }
     cloudQueue();
   }
-  function flushAll() { save(); SG.store.flush(); if (cloud.doc && cloud.dirty) cloudQueue(true); }
+  function flushAll() { if (!me) return; save(); SG.store.flush(); if (cloud.doc && cloud.dirty) cloudQueue(true); }
   // より新しいセーブデータが見つかったら取りこむ
   function adopt(o, src) {
-    if (!validState(o)) return false;
+    if (!me || !validState(o)) return false;
     const newer = (o._saved || 0) > (S._saved || 0);
     if (!newer && !(!S.profile && o.profile)) return false;
     const localActive = S.timer && S.timer.active;
@@ -88,15 +120,17 @@
     cloud.timer = setTimeout(() => cloudWrite(false), wait);
   }
   async function cloudWrite(retry) {
-    if (!cloud.doc) return;
+    if (!cloud.doc || !me) return;
     if (cloud.busy) { cloud.again = true; return; }
     if (!cloud.dirty) return;
     let s = JSON.stringify(S);
     if (bytes(s) > 230000) { s = JSON.stringify(compact(JSON.parse(s), true)); }
     if (s === cloud.lastStr) { cloud.dirty = false; return; }
     cloud.busy = true; cloud.dirty = false; cloud.st = 'saving'; updateSaveDom();
+    const doc = cloud.doc;
     try {
-      await cloud.doc.set({ data: s, t: S._saved || Date.now(), v: 1 });
+      await doc.set({ data: s, t: S._saved || Date.now(), v: 1 });
+      if (doc !== cloud.doc) { cloud.busy = false; return; }
       cloud.lastStr = s; cloud.last = Date.now(); cloud.st = 'ok';
     } catch (e) {
       const c = errCode(e);
@@ -122,8 +156,37 @@
       if (!db || !user) { cloud.st = 'off'; return; }
       const uid = await withTimeout(user.id(), 10000);
       if (!uid) { cloud.st = 'off'; return; }
-      cloud.doc = db.doc('data/users/' + uid + '/save');
-      const snap = await withTimeout(cloud.doc.get(), 10000);
+      cloud.db = db; cloud.base = 'data/users/' + uid + '/';
+      // アカウント一覧（ほかの端末で作ったアカウントもここから読める）
+      cloud.reg = db.doc(cloud.base + 'accounts');
+      const rs = await withTimeout(cloud.reg.get(), 10000);
+      if (rs && rs.exists) {
+        let o = null; try { o = JSON.parse((rs.data() || {}).data); } catch (e) { o = null; }
+        if (o && regMerge(o)) { SG.store.regSave(ACC); if (!me && ['title', 'login', 'signup'].includes(cur.name)) render(); }
+      }
+      // アカウント機能より前のクラウドのセーブデータ（引きつぎ用）
+      if (!ACC.mig) {
+        const ls = await withTimeout(db.doc(cloud.base + 'save').get(), 10000);
+        if (ls && ls.exists) { let o = null; try { o = JSON.parse((ls.data() || {}).data); } catch (e) { o = null; } if (validState(o)) cloud.legacy = o; }
+      }
+      cloud.st = 'ok';
+      cloudRegQueue();
+      if (me) { await maybeMigrate(); cloudOpen(); }
+    } catch (e) {
+      const c = errCode(e);
+      cloud.st = /revoked|not_granted|capability_disabled/.test(c) ? 'denied' : 'error';
+    }
+    updateSaveDom();
+  }
+  // ログイン中のアカウントのクラウド保存先を開く
+  async function cloudOpen() {
+    if (!cloud.db || !me || cloud.st === 'denied') return;
+    const id = me.id;
+    const doc = cloud.db.doc(cloud.base + 'save-' + id);
+    cloud.doc = doc; cloud.lastStr = null; cloud.last = 0; cloud.dirty = false;
+    try {
+      const snap = await withTimeout(doc.get(), 10000);
+      if (!me || me.id !== id || cloud.doc !== doc) return;
       if (snap && snap.exists) {
         const d = snap.data() || {};
         let o = null; try { o = JSON.parse(d.data); } catch (e) { o = null; }
@@ -137,6 +200,65 @@
     }
     updateSaveDom();
   }
+  function cloudRegQueue() {
+    if (!cloud.reg || cloud.st === 'denied') return;
+    clearTimeout(cloud.regTimer);
+    cloud.regTimer = setTimeout(() => {
+      const o = Object.assign({}, ACC); delete o.keep;
+      cloud.reg.set({ data: JSON.stringify(o), t: Date.now(), v: 1 }).catch(() => {});
+    }, 1500);
+  }
+  // アカウント機能より前のデータを、最初に入ったまだ空のアカウントに引きつぐ
+  async function maybeMigrate() {
+    if (ACC.mig || !me) return;
+    const id = me.id;
+    let idbO = null; try { idbO = await SG.store.legacyIdb(); } catch (e) { idbO = null; }
+    if (!me || me.id !== id) return;
+    const cands = [SG.store.legacy(), idbO, cloud.legacy].filter(validState).sort((a, b) => (b._saved || 0) - (a._saved || 0));
+    if (!cands.length) return;
+    const fresh = !S.profile && !S.study.sessions.length && !Object.keys(S.timer.log).length;
+    if (!fresh) return;
+    S = fill(JSON.parse(JSON.stringify(cands[0])), DEF());
+    if (S.profile && !S.ui.grade) S.ui.grade = S.profile.grade;
+    save(); SG.store.flush();
+    ACC.mig = true; regSave(); SG.store.dropLegacy(); cloud.legacy = null;
+    toast('これまでのセーブデータを、このアカウントに引きついだよ');
+    if (cur.name === 'tutorial' && S.tutorialDone && S.profile) { tut = null; hist = []; cur = { name: 'home', p: {} }; }
+    if (cur.name !== 'quiz') render();
+  }
+  // ログイン／ログアウト
+  function enterAccount(acc, keep) {
+    if (me) leaveAccount();
+    me = acc; SG.store.use(acc.id);
+    S = fill(SG.store.load() || {}, DEF());
+    if (S.profile && !S.ui.grade) S.ui.grade = S.profile.grade;
+    acc.last = Date.now();
+    if (keep) ACC.keep = acc.id; else if (ACC.keep === acc.id) ACC.keep = null;
+    regSave(); sesSet(acc.id);
+    quiz = null; tut = null; hist = [];
+    recoverTimer();
+    if (SG.store.status.restored === 'backup') { save(); toast('セーブデータをバックアップから復元したよ'); }
+    const id = acc.id;
+    SG.store.loadIdb().then(o => { if (o && me && me.id === id) adopt(o, 'idb'); }).catch(() => {});
+    maybeMigrate().then(() => { if (me && me.id === id) cloudOpen(); });
+  }
+  function leaveAccount() {
+    if (!me) return;
+    if (T.a && T.a.running) T.pause(false);
+    save(); SG.store.flush();
+    // クラウドへの未保存分は、いまのデータのまま送る
+    if (cloud.doc && cloud.st !== 'denied') { const s = JSON.stringify(S); if (s !== cloud.lastStr) cloud.doc.set({ data: s, t: S._saved || Date.now(), v: 1 }).catch(() => {}); }
+    clearTimeout(cloud.timer); cloud.doc = null; cloud.lastStr = null; cloud.dirty = false; cloud.busy = false; cloud.last = 0;
+    me = null; S = DEF(); quiz = null; tut = null; hist = [];
+    sesSet(null);
+  }
+  function logout() {
+    if (me && ACC.keep === me.id) ACC.keep = null;
+    leaveAccount(); regSave();
+    auth = authInit(); cur = { name: 'title', p: {} }; render(); window.scrollTo(0, 0);
+  }
+  // タイトル画面などから勉強画面へ
+  function goIn() { hist = []; cur = { name: S.tutorialDone && S.profile ? 'home' : 'tutorial', p: {} }; render(); window.scrollTo(0, 0); }
   function saveStatus() {
     const st = SG.store.status;
     const rows = [
@@ -283,6 +405,7 @@
   let lastSave = 0;
   function onHide() { if (T.a && T.a.running) T.pause(true); }
   function onShow() {
+    if (!me) return;
     const a = T.a; if (!a || a.running || !a.auto) return;
     if (a.day !== today()) {
       const ms = T.finish();
@@ -295,10 +418,10 @@
   window.addEventListener('beforeunload', () => { flushAll(); });
   window.addEventListener('focus', () => { if (!document.hidden) onShow(); });
   // 前回アプリが閉じられたときに計測中だった場合（最後の記録時刻で一時停止あつかい）
-  (function recover() {
+  function recoverTimer() {
     const a = T.a; if (!a || !a.running) return;
     a.acc += Math.max(0, (a.tick || a.start) - a.start); a.running = false; a.auto = true; save();
-  })();
+  }
   setInterval(() => {
     const a = T.a; if (!a || !a.running) return;
     a.tick = Date.now();
@@ -316,7 +439,8 @@
   }
 
   // ================= router =================
-  let cur = { name: 'home', p: {} }; let hist = [];
+  let cur = { name: 'title', p: {} }; let hist = [];
+  const OPEN = ['title', 'login', 'signup', 'terms']; // ログインしていなくても開ける画面
   const TABS = ['home', 'study', 'timer', 'schedule', 'weak'];
   function go(name, p, opt) {
     opt = opt || {};
@@ -349,7 +473,8 @@
   let H = {}; // handlers of the current screen
   function render() {
     applyTheme();
-    if (!S.tutorialDone || !S.profile) { if (cur.name !== 'tutorial') cur = { name: 'tutorial', p: {} }; }
+    if (!me) { if (!OPEN.includes(cur.name)) cur = { name: 'title', p: {} }; }
+    else if ((!S.tutorialDone || !S.profile) && cur.name !== 'tutorial' && cur.name !== 'title' && cur.name !== 'terms') cur = { name: 'tutorial', p: {} };
     const scr = SCREENS[cur.name] || SCREENS.home;
     H = {};
     Object.keys(CH).forEach(k => { delete CH[k]; });
@@ -419,7 +544,7 @@
     </div>`;
   }
   function tutorial() {
-    if (!tut) tut = { step: 0, p: Object.assign({ name: '', gender: null, grade: null, juku: null }, S.profile || {}) };
+    if (!tut) tut = { step: 0, p: Object.assign({ name: me ? me.name : '', gender: null, grade: null, juku: null }, S.profile || {}) };
     clearTimeout(tut.timer);
     if (tut.offKey) { tut.offKey(); tut.offKey = null; }
     const st = tut.step, p = tut.p;
@@ -555,12 +680,14 @@
   function study() {
     const sub = S.ui.sub || 'ma';
     const grade = S.ui.grade || (S.profile && S.profile.grade) || 1;
-    const G = [[1, '1年'], [2, '2年'], [3, '3年'], [9, sub === 'en' || sub === 'sc' ? '特別（入試）' : '入試'], ['all', 'すべて']];
+    const G = sub === 'so' ? [[1, '地理'], [2, '歴史'], [3, '公民'], [9, '特別（入試）'], ['all', 'すべて']]
+      : [[1, '1年'], [2, '2年'], [3, '3年'], [9, sub === 'en' || sub === 'sc' ? '特別（入試）' : '入試'], ['all', 'すべて']];
     const units = SG.UNITS.filter(u => u.sub === sub && (grade === 'all' || u.grade === grade || (u.grade === 0 && grade !== 9)));
     const body = `
       <div class="seg subj-tabs" role="tablist">${SG.SUBJECTS.map(s => `<button role="tab" aria-selected="${s.id === sub}" class="${s.id === sub ? 'on ac' : ''}" data-act="sub" data-v="${s.id}">${s.name}</button>`).join('')}</div>
       <div class="chips" role="tablist">${G.map(([v, l]) => `<button class="chip ${String(grade) === String(v) ? 'on' : ''}" data-act="grade" data-v="${v}">${l}</button>`).join('')}</div>
       ${sub === 'ja' && grade !== 9 && grade !== 'all' ? '<p class="sub" style="margin:4px 2px 10px">国語の単元は全学年共通だよ</p>' : ''}
+      ${sub === 'so' && grade !== 9 && grade !== 'all' ? `<p class="sub" style="margin:4px 2px 10px">${['', '地理的分野（主に中1〜中2）', '歴史的分野（主に中1〜中3）', '公民的分野（主に中3）'][grade] || ''}</p>` : ''}
       ${units.length ? units.map(unitCard).join('') : '<div class="empty">この学年の単元はないよ</div>'}`;
     return {
       html: layout({ title: '勉強', body }), docTitle: '勉強',
@@ -650,6 +777,7 @@
   }
   function decideMode(q) {
     if (q.w === 'essay') return { q, mode: 'essay' };
+    if (q.w === 'fill') return { q, mode: 'fill', vals: {} };
     const ch = ensureChoices(q);
     let mode;
     if (q.mode === 'choice') mode = 'choice';
@@ -701,7 +829,8 @@
     const u = SG.UNIT[quiz.uid]; const it = quiz.items[quiz.i]; const q = it.q; const N = quiz.items.length;
     const keyset = u.sub === 'ja' ? KEYS.ja : KEYS.other;
     const isEn = u.sub === 'en';
-    const modeLbl = { choice: '選択式', input: '記述式', order: '並べかえ', essay: '自由英作文' }[it.mode];
+    const modeLbl = { choice: '選択式', input: '記述式', order: '並べかえ', essay: '自由英作文', fill: '図に書き込み' }[it.mode];
+    const isFill = it.mode === 'fill';
     let area = '';
     if (it.mode === 'essay') {
       const cnt = SG.essay.counts(it.user || '');
@@ -710,8 +839,10 @@
         <div class="essay-count" aria-live="polite"><span data-ec="w">${cnt.w}</span> 語・<span data-ec="s">${cnt.s}</span> 文</div></div>`;
     } else if (it.mode === 'choice') {
       area = `<div class="choices">${it.opts.map((c, k) => `<button class="choice" data-act="pick" data-k="${keyset[k]}" data-i="${k}" ${it.answered ? 'disabled' : ''}>${fmt(withUn(q, c))}</button>`).join('')}</div>`;
+    } else if (isFill) {
+      area = `<p class="sub fill-note">図の中の四角に答えを書きこんでね（ひらがな・カタカナでもOK）</p>`;
     } else if (it.mode === 'order') {
-      area = `<div class="order-ans" id="oa">${it.picked.map((ti, k) => `<button class="tile" data-act="unpick" data-k="${k}">${esc(it.tiles[ti])}</button>`).join('')}</div><div class="order-pool">${it.tiles.map((t, k) => `<button class="tile ${it.picked.includes(k) ? 'used' : ''}" data-act="tpick" data-k="${k}">${esc(t)}</button>`).join('')}</div>`;
+      area = `<div class="order-ans${q.sep ? ' seq' : ''}" id="oa" data-empty="${q.sep ? '古いものから順にタップしてならべよう' : 'ここに単語をならべよう'}">${it.picked.map((ti, k) => `<button class="tile" data-act="unpick" data-k="${k}">${esc(it.tiles[ti])}</button>`).join(q.sep ? '<span class="seq-ar" aria-hidden="true">→</span>' : '')}</div><div class="order-pool">${it.tiles.map((t, k) => `<button class="tile ${it.picked.includes(k) ? 'used' : ''}" data-act="tpick" data-k="${k}">${esc(t)}</button>`).join('')}</div>`;
     } else {
       const inp = q.inp || 'math';
       const ph = { math: '答えを入力（例：3/4、x = 2）', en: '英語で入力', kana: 'ひらがなで入力', ja: '答えを入力', num: '数字で入力' }[inp];
@@ -728,7 +859,7 @@
       <section class="qcard">
         ${q.passage ? `<div class="passage-h">本文</div><div class="passage ${isEn ? 'en' : ''}">${fmt(q.passage)}</div>` : ''}
         <div class="qtext">${fmt(q.q)}</div>
-        ${q.fig ? `<div class="fig">${SG.fig.render(q.fig)}</div>` : ''}
+        ${isFill ? fillFig(it) : q.fig ? `<div class="fig">${SG.fig.render(q.fig)}</div>` : ''}
       </section>
       ${area}
       ${it.hint && !it.answered ? `<div class="hint-box">${fuwa(q.hint || 'まずは問題文をゆっくり読んでみよう…', 'question', 'sm')}</div>` : ''}
@@ -745,9 +876,17 @@
         pick(b) { if (it.answered) return; const c = it.opts[+b.dataset.i]; answer(it, c, c === String(q.a)); },
         tpick(b) { if (it.answered) return; const k = +b.dataset.k; if (!it.picked.includes(k)) it.picked.push(k); beep('tap'); render(); },
         unpick(b) { if (it.answered) return; it.picked.splice(+b.dataset.k, 1); render(); },
-        hint() { it.hint = true; beep('tap'); const v = app.querySelector('#ans'); if (v) it.user = v.value; render(); const hb = app.querySelector('.hint-box'); if (hb) hb.scrollIntoView({ behavior: 'smooth', block: 'center' }); },
+        hint() { it.hint = true; beep('tap'); const v = app.querySelector('#ans'); if (v && !isFill) it.user = v.value; if (isFill) keepFill(it); render(); const hb = app.querySelector('.hint-box'); if (hb) hb.scrollIntoView({ behavior: 'smooth', block: 'center' }); },
         key(b) { const v = app.querySelector('#ans'); if (!v) return; const k = b.dataset.k; const s = v.selectionStart ?? v.value.length, e = v.selectionEnd ?? v.value.length; if (k === 'BS') { if (s === e && s > 0) { v.value = v.value.slice(0, s - 1) + v.value.slice(e); v.setSelectionRange(s - 1, s - 1); } else { v.value = v.value.slice(0, s) + v.value.slice(e); v.setSelectionRange(s, s); } } else { v.value = v.value.slice(0, s) + k + v.value.slice(e); v.setSelectionRange(s + k.length, s + k.length); } v.focus(); },
         akey(b, e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); H.submit(); } },
+        fin(el) { it.vals[el.dataset.k] = el.value; },
+        fkey(b, e) {
+          if (e.key !== 'Enter' || e.isComposing) return;
+          e.preventDefault(); keepFill(it);
+          const bs = [...app.querySelectorAll('.fbox')]; const k = bs.indexOf(b);
+          const nx = bs.slice(k + 1).concat(bs.slice(0, k)).find(x => !x.value.trim());
+          if (nx) nx.focus(); else H.submit();
+        },
         ein(el) { it.user = el.value; const c = SG.essay.counts(el.value); const w = app.querySelector('[data-ec="w"]'), sN = app.querySelector('[data-ec="s"]'); if (w) w.textContent = c.w; if (sN) sN.textContent = c.s; },
         submit() {
           if (it.answered) return;
@@ -758,8 +897,18 @@
             answer(it, val, it.essay.ok);
             return;
           }
+          if (isFill) {
+            keepFill(it);
+            const bl = q.blanks || [];
+            const miss = bl.find(b => !String(it.vals[b.k] || '').trim());
+            if (miss) { toast(`（${miss.k}）にも書きこんでね`); const el = app.querySelector(`.fbox[data-k="${miss.k}"]`); if (el) el.focus(); return; }
+            it.res = bl.map(b => !!SG.check({ a: b.a, acc: b.acc || [], inp: 'kana' }, String(it.vals[b.k])));
+            answer(it, bl.map(b => `${b.k} ${String(it.vals[b.k]).trim()}`).join('・'), it.res.every(Boolean));
+            return;
+          }
           if (it.mode === 'order') {
-            if (it.picked.length < it.tiles.length) { toast('すべての単語をならべてね'); return; }
+            if (it.picked.length < it.tiles.length) { toast(q.sep ? 'すべてならべてね' : 'すべての単語をならべてね'); return; }
+            if (q.sep) { const s = it.picked.map(k => it.tiles[k]).join(q.sep); answer(it, s, s === String(q.a)); return; }
             const end = /[?？]$/.test(q.a) ? '?' : '.';
             const s = it.picked.map(k => it.tiles[k]).join(' ') + end;
             answer(it, s, SG.normEn(s) === SG.normEn(q.a));
@@ -774,7 +923,16 @@
       after() { if (!it.answered) focusAns(true); else { const n = app.querySelector('#nextQ'); if (n) n.focus({ preventScroll: true }); } }
     };
   }
-  function focusAns(soft) { const v = app.querySelector('#ans'); if (v && !(soft && 'ontouchstart' in window)) v.focus({ preventScroll: true }); }
+  function focusAns(soft) { const v = app.querySelector('#ans') || app.querySelector('.fbox'); if (v && !(soft && 'ontouchstart' in window)) v.focus({ preventScroll: true }); }
+  // 図に書き込み：図の上に記入らんを重ねる
+  function keepFill(it) { app.querySelectorAll('.fbox').forEach(el => { it.vals[el.dataset.k] = el.value; }); }
+  function fillFig(it) {
+    const q = it.q; const sp = SG.fig.spots(q.fig); const bl = {}; (q.blanks || []).forEach((b, j) => { bl[b.k] = j; });
+    return `<div class="fig fill-fig"><div class="fill-wrap${q.fig.t === 'map' ? '' : ' sm'}">${SG.fig.render(q.fig)}${sp.map(p => {
+      const j = bl[p.k]; const st = it.answered && it.res ? (it.res[j] ? ' ok' : ' ng') : '';
+      return `<label class="fspot${st}" style="left:${p.x.toFixed(2)}%;top:${p.y.toFixed(2)}%"><span class="fk">${esc(p.k)}</span><input class="fbox" data-k="${esc(p.k)}" data-in="fin" data-key="fkey" value="${esc(it.vals[p.k] || '')}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" aria-label="（${esc(p.k)}）に書きこむ答え" ${it.answered ? 'disabled' : ''}></label>`;
+    }).join('')}</div></div>`;
+  }
   function keypadHtml(q) {
     const vars = uniq((SG.plain(q.a).match(/[a-z]/g) || []).filter(c => 'xyabnmp'.includes(c))).slice(0, 3);
     const keys = ['−', '+', '×', '÷', '/', '=', '(', ')', ',', '²', '√', '±', '.', ':', '≦', '≧', '°'].concat(vars.length ? vars : ['x', 'y']);
@@ -803,6 +961,11 @@
   function feedbackHtml(it) {
     const q = it.q; const m = it.ok ? OKMSG[(quiz.i) % OKMSG.length] : NGMSG[(quiz.i) % NGMSG.length];
     if (it.mode === 'essay' && it.essay) return essayFeedback(it, m);
+    if (it.mode === 'fill' && it.res) {
+      const list = `<ul class="fill-list">${(q.blanks || []).map((b, j) => `<li class="${it.res[j] ? 'ok' : 'ng'}">${it.res[j] ? ICON.check : ICON.x}<span><b>（${esc(b.k)}）${esc(b.a)}</b>${it.res[j] ? '' : `<small>あなたの答え：${esc(String(it.vals[b.k] || '').trim())}</small>`}</span></li>`).join('')}</ul>`;
+      if (it.ok) return `<div class="feedback ok" role="status"><h3>${ICON.check}${m[0]}</h3>${list}${q.exp ? `<div class="exp">${fmt(q.exp)}</div>` : ''}</div>`;
+      return `<div class="feedback ng" role="status"><h3>${ICON.x}不正解</h3>${list}${q.exp ? `<div class="exp">${fmt(q.exp)}</div>` : ''}<div style="margin-top:10px">${fuwa(m[0] + 'この問題は次回の復習に入れておくね…', m[1], 'sm')}</div></div>`;
+    }
     if (it.ok) return `<div class="feedback ok" role="status"><h3>${ICON.check}${m[0]}</h3>${q.exp ? `<div class="exp">${fmt(q.exp)}</div>` : ''}</div>`;
     return `<div class="feedback ng" role="status"><h3>${ICON.x}不正解</h3><div class="sub">正しい答え</div><div class="ans">${fmt(withUn(q, q.a))}</div>${it.mode !== 'choice' && it.user ? `<div class="sub" style="margin-top:4px">あなたの答え：${esc(it.user)}</div>` : ''}${q.exp ? `<div class="exp">${fmt(q.exp)}</div>` : ''}<div style="margin-top:10px">${fuwa(m[0] + 'この問題は次回の復習に入れておくね…', m[1], 'sm')}</div></div>`;
   }
@@ -1143,6 +1306,14 @@
       <section class="card">
         <div class="row"><img src="${faceSrc('smile')}" alt="" width="56" height="56" style="width:56px;height:56px"><div class="grow"><b style="font-size:17px">${esc(p.name || '')}</b><div class="sub">中学${p.grade || '—'}年生・${gl}・${jl}</div></div><button class="btn sm" data-act="prof">${ICON.user}編集</button></div>
       </section>
+      <div class="sec-title">アカウント</div>
+      <section class="card tight">
+        <div class="kv"><span>ログイン中</span><b>${esc(me ? me.name : '')}</b></div>
+        <div class="kv"><span>ログインしたままにする</span><label class="switch"><input type="checkbox" data-in="keepin" ${me && ACC.keep === me.id ? 'checked' : ''} aria-label="ログインしたままにする"><span></span></label></div>
+        <div class="kv"><span>パスワードを変更</span><button class="btn sm" data-act="pwchg">変更</button></div>
+        <div class="kv"><span>利用規約</span><button class="btn sm" data-act="terms">読む</button></div>
+        <div class="kv"><span>ログアウト</span><button class="btn sm" data-act="logout">ログアウト</button></div>
+      </section>
       <div class="sec-title">アプリの色</div>
       <section class="card"><div class="theme-grid">${THEMES.map(t => `<button class="theme-op ${S.settings.theme === t.id ? 'on' : ''}" data-act="theme" data-v="${t.id}" aria-pressed="${S.settings.theme === t.id}"><span class="sw">${t.c.map(c => `<i style="background:${c}"></i>`).join('')}</span>${t.name}</button>`).join('')}</div></section>
       <div class="sec-title">セーブデータ</div>
@@ -1156,7 +1327,8 @@
       <section class="card tight">
         <div class="kv"><span>効果音</span><label class="switch"><input type="checkbox" data-in="snd" ${S.settings.sound ? 'checked' : ''} aria-label="効果音"><span></span></label></div>
         <div class="kv"><span>チュートリアルをもう一度見る</span><button class="btn sm" data-act="tut">見る</button></div>
-        <div class="kv"><span style="color:var(--ng)">すべてのデータを削除</span><button class="btn sm danger" data-act="reset">削除</button></div>
+        <div class="kv"><span style="color:var(--ng)">このアカウントの記録をすべて削除</span><button class="btn sm danger" data-act="reset">削除</button></div>
+        <div class="kv"><span style="color:var(--ng)">アカウントを削除</span><button class="btn sm danger" data-act="delacc">削除</button></div>
       </section>
       <section class="card" style="text-align:center"><img src="img/icon-192.png" alt="Study Go のアイコン" width="72" height="72" style="width:72px;border-radius:18px"><div style="font-weight:800;margin-top:6px">Study Go</div><div class="sub">バージョン ${VERSION}・問題数 ${SG.UNITS.reduce((a, u) => a + u.n, 0).toLocaleString()}問</div></section>`;
     return {
@@ -1165,6 +1337,48 @@
         theme(b) { S.settings.theme = b.dataset.v; save(); render(); },
         snd(el) { S.settings.sound = el.checked; save(); if (el.checked) beep('ok'); },
         tut() { tut = { step: 0, p: Object.assign({}, S.profile) }; S.tutorialDone = false; save(); render(); },
+        keepin(el) { if (!me) return; ACC.keep = el.checked ? me.id : (ACC.keep === me.id ? null : ACC.keep); regSave(); toast(el.checked ? '次からは自動でログインするよ' : '次からはパスワードを聞くよ'); },
+        terms() { go('terms', { from: 'settings' }); },
+        logout() {
+          const a = T.a;
+          const run = () => { const nm = me ? me.name : ''; logout(); toast(`${nm} からログアウトしたよ`); };
+          if (a && a.running) modal({ title: 'ログアウトする？', body: fuwa('計測中のタイマーは一時停止するよ…', 'question', 'sm'), buttons: [{ label: 'ログアウト', cls: 'primary', act: run }, { label: 'やめる' }] });
+          else run();
+        },
+        pwchg() {
+          modal({
+            title: 'パスワードを変更',
+            body: `<label class="field"><span>いまのパスワード</span><input class="input" type="password" name="p0" maxlength="32" autocomplete="current-password"></label>
+              <label class="field"><span>新しいパスワード（4文字以上）</span><input class="input" type="password" name="p1" maxlength="32" autocomplete="new-password"></label>
+              <label class="field"><span>新しいパスワード（確認）</span><input class="input" type="password" name="p2" maxlength="32" autocomplete="new-password"></label>
+              <p class="err" style="color:var(--ng);font-weight:700;margin:0" role="alert"></p>`,
+            buttons: [{ label: '変更する', cls: 'primary', act: (bg) => {
+              const g = n => bg.querySelector(`[name="${n}"]`).value; const er = m => { bg.querySelector('.err').textContent = m; return true; };
+              if (!me) return false;
+              if (SG.pwHash(g('p0'), me.salt) !== me.h) return er('いまのパスワードがちがうよ');
+              if (g('p1').length < 4) return er('新しいパスワードは4文字以上にしてね');
+              if (g('p1') !== g('p2')) return er('確認用のパスワードがちがうよ');
+              const salt = SG.newSalt(); me.salt = salt; me.h = SG.pwHash(g('p1'), salt); me.u = Date.now(); regSave(); toast('パスワードを変更したよ'); return false;
+            } }, { label: 'やめる' }]
+          });
+        },
+        delacc() {
+          modal({
+            title: 'アカウントを削除する？',
+            body: `${fuwa('このアカウントの記録はぜんぶ消えて、もとにもどせないよ…', 'cry', 'sm')}<label class="field" style="margin-top:10px"><span>確認のため、パスワードを入れてね</span><input class="input" type="password" name="p0" maxlength="32" autocomplete="current-password"></label><p class="err" style="color:var(--ng);font-weight:700;margin:0" role="alert"></p>`,
+            buttons: [{ label: 'やめる', cls: 'primary' }, { label: '削除する', cls: 'danger', act: (bg) => {
+              if (!me) return false;
+              if (SG.pwHash(bg.querySelector('[name="p0"]').value, me.salt) !== me.h) { bg.querySelector('.err').textContent = 'パスワードがちがうよ'; return true; }
+              const id = me.id, d = cloud.doc, nm = me.name;
+              clearTimeout(cloud.timer); cloud.doc = null; cloud.lastStr = null; cloud.dirty = false;
+              me = null; S = DEF(); quiz = null; tut = null; hist = []; sesSet(null);
+              SG.store.removeAccount(id);
+              if (d && typeof d.delete === 'function') d.delete().catch(() => {});
+              ACC.list = ACC.list.filter(a => a.id !== id); ACC.del.push(id); if (ACC.keep === id) ACC.keep = null; regSave();
+              auth = authInit(); cur = { name: 'title', p: {} }; render(); toast(`${nm} のアカウントを削除したよ`); return false;
+            } }]
+          });
+        },
         prof() { profileForm(); },
         exp() {
           const data = JSON.stringify(S);
@@ -1202,19 +1416,162 @@
     });
   }
 
+  // ================= title / login / terms =================
+  const authInit = () => ({ sel: null, nm: '', agree: false, keep: !!ACC.keep, fails: 0, until: 0 });
+  let auth = authInit();
+  const authErr = m => { const e = app.querySelector('.auth .err'); if (e) e.textContent = m; if (m) beep('ng'); };
+  const val = q => { const el = app.querySelector(q); return el ? el.value : ''; };
+  const dateJa = t => { const d = new Date(t); return (d.getMonth() + 1) + '月' + d.getDate() + '日'; };
+  function titleScr() {
+    const n = ACC.list.length;
+    const html = `<div class="title-scr">
+      <div class="ti-bg" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="ti-main">
+        <img class="ti-logo" src="img/icon-192.png" alt="" width="104" height="104">
+        <h1 class="ti-name">Study Go</h1>
+        <p class="ti-tag">中学生のための勉強アプリ</p>
+        <div class="ti-fuwa"><img src="${faceSrc(me ? 'grin' : 'smile')}" alt="ふわりん" width="132" height="132"><div class="bubble">${fmt(say(me ? `${me.name}、おかえり…今日もいっしょにがんばろう…` : 'いっしょに勉強しよう…'))}</div></div>
+      </div>
+      <div class="ti-acts">
+        <button class="btn primary ti-start" data-act="start">${ICON.play}${me ? 'スタート' : 'はじめる'}</button>
+        ${me ? `<p class="ti-who">${ICON.user}<span><b>${esc(me.name)}</b> でログイン中</span><button class="linkish" data-act="other">別のアカウント</button></p>` : `<p class="ti-who">${n ? `この端末のアカウント：${n}つ` : 'はじめての人は、アカウントを作ってね'}</p>`}
+      </div>
+      <footer class="ti-foot"><button class="linkish" data-act="terms">利用規約</button><span>・</span><span>ver ${VERSION}・${SG.UNITS.reduce((a, u) => a + u.n, 0).toLocaleString()}問</span></footer>
+    </div>`;
+    return {
+      html, docTitle: '',
+      h: {
+        start() { beep('start'); if (me) goIn(); else { auth = authInit(); go(n ? 'login' : 'signup'); } },
+        other() { logout(); auth = authInit(); go(ACC.list.length ? 'login' : 'signup'); },
+        terms() { go('terms'); }
+      },
+      after() { const b = app.querySelector('.ti-start'); if (b) b.focus({ preventScroll: true }); }
+    };
+  }
+  function loginScr() {
+    if (!ACC.list.length) return signupScr();
+    const list = ACC.list.slice().sort((a, b) => (b.last || 0) - (a.last || 0));
+    if (!auth.sel || !accById(auth.sel)) auth.sel = list[0].id;
+    const body = `<div class="auth">
+      ${fuwa('だれが勉強するのかな…？', 'question', 'sm')}
+      <div class="acc-list" role="radiogroup" aria-label="アカウントを選ぶ">${list.map(a => `<button class="acc ${a.id === auth.sel ? 'on' : ''}" role="radio" aria-checked="${a.id === auth.sel}" data-act="sel" data-id="${esc(a.id)}"><span class="av" aria-hidden="true">${esc(Array.from(a.name)[0] || '?')}</span><span class="grow"><b>${esc(a.name)}</b><span class="sub">${a.last ? '前回のログイン：' + dateJa(a.last) : ''}</span></span>${a.id === auth.sel ? ICON.check : ''}</button>`).join('')}</div>
+      <label class="field"><span>パスワード</span><input class="input" type="password" id="pw" data-key="pwkey" autocomplete="current-password" maxlength="32" aria-describedby="auth-err"></label>
+      <label class="check"><input type="checkbox" data-in="keep" ${auth.keep ? 'checked' : ''}><span>ログインしたままにする</span></label>
+      <p class="err" id="auth-err" role="alert"></p>
+      <button class="btn primary block" data-act="login">ログイン</button>
+      <button class="btn ghost block" data-act="signup">${ICON.plus}新しいアカウントを作る</button>
+      <details class="help"><summary>パスワードを忘れたときは</summary><p>パスワードはこの端末の中に、もとにもどせない形で保存しているので、取り出すことができないよ。設定画面で書き出した<b>バックアップ</b>があれば、新しいアカウントを作って「バックアップから復元」すると記録をもどせるよ。</p></details>
+    </div>`;
+    return {
+      html: layout({ title: 'ログイン', back: true, right: '', nav: false, body }), docTitle: 'ログイン',
+      h: {
+        sel(b) { auth.sel = b.dataset.id; beep('tap'); render(); const p = app.querySelector('#pw'); if (p) p.focus(); },
+        keep(el) { auth.keep = el.checked; },
+        pwkey(b, e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); H.login(); } },
+        signup() { auth.err = ''; go('signup', {}, { replace: true }); },
+        login() {
+          const now = Date.now();
+          if (auth.until > now) { authErr(`まちがいが続いたので、${Math.ceil((auth.until - now) / 1000)}秒待ってからためしてね`); return; }
+          const a = accById(auth.sel); if (!a) return;
+          const pw = val('#pw');
+          if (!pw) { authErr('パスワードを入れてね'); app.querySelector('#pw').focus(); return; }
+          if (SG.pwHash(pw, a.salt) !== a.h) {
+            auth.fails++; if (auth.fails >= 5) { auth.fails = 0; auth.until = now + 30000; }
+            authErr('パスワードがちがうみたい…'); const p = app.querySelector('#pw'); p.value = ''; p.focus(); return;
+          }
+          const keep = auth.keep; auth = authInit();
+          enterAccount(a, keep); beep('done'); toast(`${a.name} でログインしたよ`); goIn();
+        }
+      },
+      after() { const p = app.querySelector('#pw'); if (p && !('ontouchstart' in window)) p.focus({ preventScroll: true }); }
+    };
+  }
+  function signupScr() {
+    const first = !ACC.list.length;
+    const body = `<div class="auth">
+      ${fuwa(first ? 'はじめまして…まずはアカウントを作ろう…' : '新しいアカウントを作るよ…', 'smile', 'sm')}
+      <label class="field"><span>アカウント名（ニックネーム・12文字まで）</span><input class="input" id="nm" data-in="anm" maxlength="12" autocomplete="username" value="${esc(auth.nm)}" aria-describedby="nm-help auth-err"></label>
+      <p class="sub" id="nm-help" style="margin:-8px 2px 12px">本名や学校名は入れないでね</p>
+      <label class="field"><span>パスワード（4文字以上）</span><input class="input" type="password" id="pw" maxlength="32" autocomplete="new-password"></label>
+      <label class="field"><span>パスワード（確認のため、もう一度）</span><input class="input" type="password" id="pw2" data-key="pwkey" maxlength="32" autocomplete="new-password"></label>
+      <label class="check"><input type="checkbox" data-in="agree" ${auth.agree ? 'checked' : ''}><span><button type="button" class="linkish" data-act="terms">利用規約</button>を読んで同意する</span></label>
+      <label class="check"><input type="checkbox" data-in="keep" ${auth.keep ? 'checked' : ''}><span>ログインしたままにする</span></label>
+      <p class="err" id="auth-err" role="alert"></p>
+      <button class="btn primary block" data-act="create">アカウントを作る</button>
+      ${first ? '' : '<button class="btn ghost block" data-act="tologin">アカウントをもっている人はログイン</button>'}
+      <p class="sub" style="margin:12px 2px 0">アカウントとパスワードは、この端末（ブラウザ）の中に保存されるよ。家族で1台を使うときは、1人1つずつ作ってね。</p>
+    </div>`;
+    return {
+      html: layout({ title: 'アカウントを作る', back: true, right: '', nav: false, body }), docTitle: 'アカウントを作る',
+      h: {
+        anm(el) { auth.nm = el.value; },
+        agree(el) { auth.agree = el.checked; },
+        keep(el) { auth.keep = el.checked; },
+        terms() { go('terms'); },
+        tologin() { go('login', {}, { replace: true }); },
+        pwkey(b, e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); H.create(); } },
+        create() {
+          const nm = val('#nm').trim().replace(/\s+/g, ' '), pw = val('#pw'), pw2 = val('#pw2');
+          if (!nm) { authErr('アカウント名を入れてね'); app.querySelector('#nm').focus(); return; }
+          if (ACC.list.some(a => a.name.toLowerCase() === nm.toLowerCase())) { authErr('その名前は、この端末ですでに使われているよ'); app.querySelector('#nm').focus(); return; }
+          if (pw.length < 4) { authErr('パスワードは4文字以上にしてね'); app.querySelector('#pw').focus(); return; }
+          if (pw !== pw2) { authErr('確認用のパスワードがちがうよ'); app.querySelector('#pw2').focus(); return; }
+          if (!auth.agree) { authErr('利用規約を読んで、同意のチェックを入れてね'); return; }
+          const salt = SG.newSalt(); const t = Date.now();
+          const acc = { id: newId(), name: nm, salt, h: SG.pwHash(pw, salt), t, u: t };
+          ACC.list.push(acc);
+          const keep = auth.keep; auth = authInit();
+          enterAccount(acc, keep); beep('done'); toast('アカウントを作ったよ'); goIn();
+        }
+      },
+      after() { const p = app.querySelector('#nm'); if (p && !auth.nm && !('ontouchstart' in window)) p.focus({ preventScroll: true }); }
+    };
+  }
+  const TERMS = [
+    ['第1条（このアプリについて）', 'Study Go（以下「本アプリ」）は、中学生が教科の学習や勉強時間の記録をするためのアプリです。本アプリを使う人（以下「利用者」）は、この利用規約に同意したうえで本アプリを使ってください。'],
+    ['第2条（利用のしかた）', '利用者が中学生など未成年のときは、保護者の方といっしょにこの規約を読み、同意を得てから使ってください。本アプリは無料で使えます。'],
+    ['第3条（アカウントとパスワード）', 'アカウントは、この端末（ブラウザ）の中で利用者を区別するためのものです。パスワードはもとにもどせない形で保存するため、忘れても取り出すことはできません。パスワードは自分で大切に管理し、ほかの人に教えないでください。このパスワードは、家族など同じ端末を使う人どうしで記録を分けるためのかんたんなしくみで、強い安全性を約束するものではありません。'],
+    ['第4条（データの保存）', '勉強の記録・タイマー・スケジュールなどのデータは、利用者の端末（ブラウザ）の中に保存されます。本アプリを Claude のアーティファクトとして開いたときは、ログインしている Claude のアカウント専用のクラウドにも保存されます。ブラウザのデータを消したり、端末をかえたりすると記録が消えることがあるので、設定画面からときどきバックアップを書き出してください。'],
+    ['第5条（個人情報）', 'アカウント名やニックネームには、本名・住所・学校名・電話番号など、個人がわかる情報を入れないでください。本アプリは、利用者の個人情報を集めたり、広告に使ったりしません。'],
+    ['第6条（禁止すること）', '次のことをしてはいけません。\n・ほかの人のアカウントに、ことわりなくログインすること\n・本アプリのしくみをこわしたり、ほかの人の利用をじゃましたりすること\n・法律や公序良俗に反すること'],
+    ['第7条（問題と解説の内容）', '問題や解説は、正確になるように作っていますが、まちがいがふくまれることがあります。また、本アプリを使った結果として、テストや入試の点数や合格を約束するものではありません。わからないところは、教科書や学校・塾の先生にも確かめてください。'],
+    ['第8条（責任について）', '本アプリを使ったこと、または使えなかったことによって生じた損害（データが消えたことをふくむ）について、本アプリの提供者は、法律で認められる範囲で責任を負いません。'],
+    ['第9条（規約の変更）', 'この規約は、必要に応じて変更することがあります。変更したときは、本アプリの中でお知らせします。'],
+    ['附則', '2026年12月4日 制定']
+  ];
+  function termsScr() {
+    const body = `<section class="card terms">
+      <p class="sub" style="margin-top:0">本アプリを使う前に、かならず読んでね。</p>
+      ${TERMS.map(([h, t]) => `<h2>${esc(h)}</h2><p>${esc(t).replace(/\n/g, '<br>')}</p>`).join('')}
+    </section>
+    ${cur.p.from !== 'settings' && hist.length && hist[hist.length - 1].name === 'signup' ? '<button class="btn primary block" data-act="agree">同意して、もどる</button>' : ''}`;
+    return {
+      html: layout({ title: '利用規約', back: true, right: '', nav: false, body }), docTitle: '利用規約',
+      h: { agree() { auth.agree = true; back(); } }
+    };
+  }
+
   // ================= boot =================
-  const SCREENS = { tutorial, home, study, understand, quiz: quizScreen, result, weak, weakUnit, timer, schedule, settings };
-  if (S.profile && !S.ui.grade) S.ui.grade = S.profile.grade;
+  const SCREENS = { title: titleScr, login: loginScr, signup: signupScr, terms: termsScr, tutorial, home, study, understand, quiz: quizScreen, result, weak, weakUnit, timer, schedule, settings };
+  // 「ログインしたままにする」のアカウント、またはこのタブでログイン中のアカウントに自動で入る
+  (function autoLogin() {
+    const id = ACC.keep || sesGet(); const a = id && accById(id);
+    if (a) enterAccount(a, ACC.keep === a.id);
+  })();
   render();
-  if (T.a && T.a.auto && !document.hidden) onShow();
-  if (SG.store.status.restored === 'backup') { save(); toast('セーブデータをバックアップから復元したよ'); }
-  // 端末の予備（IndexedDB）に、より新しいデータがあれば使う（localStorage が消されたとき用）
-  SG.store.loadIdb().then(o => { if (o) adopt(o, 'idb'); }).catch(() => {});
+  if (me && T.a && T.a.auto && !document.hidden) onShow();
+  // localStorage のアカウント一覧が消えていたら、IndexedDB の予備から取りもどす
+  SG.store.regLoadIdb().then(o => {
+    if (!o || !regMerge(o)) return;
+    SG.store.regSave(ACC);
+    if (!me) { const id = o.keep || sesGet(); const a = id && accById(id); if (a && cur.name === 'title') enterAccount(a, o.keep === a.id); }
+    if (OPEN.includes(cur.name)) render();
+  }).catch(() => {});
   SG.store.persist();
   cloudInit();
   window.addEventListener('load', () => { setTimeout(cloudInit, 0); });
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && window.top === window.self) {
     window.addEventListener('load', () => { try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) { /* ignore */ } });
   }
-  SG.app = { go, state: () => S, T };
+  SG.app = { go, state: () => S, T, startQuiz };
 })(SG);

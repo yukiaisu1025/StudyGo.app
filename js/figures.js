@@ -317,7 +317,7 @@
         case 'lens': return lens(sp);
         case 'xy': return xy(sp);
         case 'orbit': return orbit(sp);
-        default: return '';
+        default: return (SG.fig.ext && SG.fig.ext[sp.t]) ? SG.fig.ext[sp.t](sp) : '';
       }
     } catch (e) { return ''; }
   }
