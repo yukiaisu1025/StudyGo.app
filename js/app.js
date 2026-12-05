@@ -31,7 +31,12 @@
     eye: sv('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
     pen: sv('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>'),
     table: sv('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/>'),
-    check: sv('<path d="M20 6 9 17l-5-5"/>')
+    check: sv('<path d="M20 6 9 17l-5-5"/>'),
+    lock: sv('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
+    copy: sv('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>'),
+    medal: sv('<circle cx="12" cy="15" r="6"/><path d="m8 3 2.5 6M16 3l-2.5 6"/><path d="M12 12.5v5"/>'),
+    spark: sv('<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/>'),
+    gift: sv('<rect x="3" y="8" width="18" height="13" rx="2"/><path d="M3 12h18M12 8v13"/><path d="M12 8c-2-4-6-4-6-1.5S9 8 12 8zM12 8c2-4 6-4 6-1.5S15 8 12 8z"/>')
   };
 
   // ================= state =================
@@ -41,7 +46,9 @@
     ui: { sub: 'ma', grade: null, weakSub: 'all' },
     study: { wrong: {}, seen: {}, sessions: [], tagStats: {} },
     timer: { log: {}, active: null, target: 60, loc: 'home', sessions: [] },
-    schedule: { slots: [] }
+    schedule: { slots: [] },
+    lv: { exp: 0, days: 0, last: '', plays: {}, adv: {} },
+    prof: { icon: 'f:normal', img: '', ring: 'none', deco: 'none', phrase: 'よろしくね！', emb: [] }
   });
   function fill(t, d) { Object.keys(d).forEach(k => { if (t[k] === undefined || t[k] === null && d[k] !== null) t[k] = d[k]; else if (d[k] && typeof d[k] === 'object' && !Array.isArray(d[k]) && typeof t[k] === 'object') fill(t[k], d[k]); }); return t; }
   let S = DEF();
@@ -102,7 +109,7 @@
     const newer = (o._saved || 0) > (S._saved || 0);
     if (!newer && !(!S.profile && o.profile)) return false;
     const localActive = S.timer && S.timer.active;
-    S = fill(o, DEF());
+    S = fill(o, DEF()); migrateLv();
     if (!S.timer.active && localActive) S.timer.active = localActive;
     SG.store.save(S);
     if (cur.name === 'tutorial' && S.tutorialDone && S.profile) { tut = null; hist = []; cur = { name: 'home', p: {} }; }
@@ -232,6 +239,7 @@
     me = acc; SG.store.use(acc.id);
     S = fill(SG.store.load() || {}, DEF());
     if (S.profile && !S.ui.grade) S.ui.grade = S.profile.grade;
+    migrateLv();
     acc.last = Date.now();
     if (keep) ACC.keep = acc.id; else if (ACC.keep === acc.id) ACC.keep = null;
     regSave(); sesSet(acc.id);
@@ -258,7 +266,7 @@
     auth = authInit(); cur = { name: 'title', p: {} }; render(); window.scrollTo(0, 0);
   }
   // タイトル画面などから勉強画面へ
-  function goIn() { hist = []; cur = { name: S.tutorialDone && S.profile ? 'home' : 'tutorial', p: {} }; render(); window.scrollTo(0, 0); }
+  function goIn() { hist = []; cur = { name: S.tutorialDone && S.profile ? 'home' : 'tutorial', p: {} }; render(); window.scrollTo(0, 0); checkLogin(); }
   function saveStatus() {
     const st = SG.store.status;
     const rows = [
@@ -297,6 +305,102 @@
   const faceSrc = f => `img/fuwarin/${FACE.includes(f) ? f : 'normal'}.webp`;
   const say = t => { t = String(t); return /^ふぁ/.test(t) ? t : 'ふぁ...' + t; };
   const fuwa = (text, face, cls) => `<div class="fuwa ${cls || ''}"><img src="${faceSrc(face)}" alt="ふわりん" width="78" height="78"><div class="bubble">${fmt(say(text))}</div></div>`;
+
+  // ================= 経験値・レベル・ごほうび =================
+  const LV_MAX = 99;
+  const needOf = L => 100 + 50 * (L - 1); // Lv.L → L+1 に必要な経験値
+  function lvInfo(exp) { let L = 1, rest = Math.max(0, exp || 0); while (L < LV_MAX && rest >= needOf(L)) { rest -= needOf(L); L++; } return { L, cur: rest, need: L >= LV_MAX ? 0 : needOf(L), max: L >= LV_MAX }; }
+  const myLv = () => lvInfo(S.lv.exp).L;
+  const RANK_XP = { S: 100, A: 75, B: 50, C: 25, D: 15, E: 15 };
+  const loginXp = d => (d <= 15 ? 10 : d <= 99 ? 50 : 60);
+  const ADV_OK = ['S', 'A', 'B'];
+  // ふわりんのアイコン（f:顔）・勉強しているふわりん（s:種類）・自分の画像（c）
+  const ICON_FACES = [['normal', 1], ['smile', 1], ['grin', 1], ['wink', 1], ['shy', 2], ['love', 2], ['sparkle', 4], ['surprise', 4], ['sleepy', 6], ['question', 6], ['smug', 9], ['fight', 9], ['angry', 12], ['panic', 12], ['sad', 15], ['cry', 15]];
+  const STUDY = {
+    glasses: { name: 'メガネで勉強', lv: 1, face: 'normal' },
+    pencil: { name: 'えんぴつを持って', lv: 2, face: 'fight' },
+    book: { name: '読書中', lv: 6, face: 'smile' },
+    hachi: { name: '必勝はちまき', lv: 8, face: 'fight' },
+    phones: { name: 'リスニング中', lv: 11, face: 'wink' },
+    night: { name: '夜まで勉強', lv: 14, face: 'sleepy' },
+    cap: { name: '合格の帽子', lv: 18, face: 'sparkle' },
+    crown: { name: '勉強の王さま', lv: 30, face: 'smug' }
+  };
+  const RINGS = {
+    none: { name: 'なし', lv: 1 }, blue: { name: '青', lv: 3, c: '#3d8bff' }, green: { name: '緑', lv: 7, c: '#22c07e' }, pink: { name: 'ピンク', lv: 10, c: '#ff6fae' },
+    orange: { name: 'オレンジ', lv: 13, c: '#ff9a3d' }, purple: { name: 'むらさき', lv: 16, c: '#9b6bff' }, gold: { name: 'ゴールド', lv: 20, g: 'conic-gradient(#ffd75e,#e8a317,#fff0a8,#d99a10,#ffd75e)' },
+    rainbow: { name: 'にじ色', lv: 30, g: 'conic-gradient(#ff5a6e,#ffb23d,#ffe14d,#22c07e,#3d8bff,#9b6bff,#ff5a6e)' }, star: { name: 'スター', lv: 50, g: 'conic-gradient(#fff6c8,#ffd75e,#fff,#ffcf3d,#fff6c8,#ffd75e,#fff,#ffcf3d,#fff6c8)' }
+  };
+  const DECOS = { none: { name: 'なし', lv: 1 }, pen: { name: 'シャーペン', lv: 5 }, eraser: { name: '消しゴム', lv: 8 }, ruler: { name: '定規', lv: 11 }, flask: { name: 'フラスコ', lv: 15 }, globe: { name: '地球儀', lv: 19 }, star: { name: 'スター', lv: 22 }, sakura: { name: '合格さくら', lv: 25 }, crown: { name: '王冠', lv: 35 }, trophy: { name: 'トロフィー', lv: 40 } };
+  const PHRASES = [['よろしくね！', 1], ['コツコツ勉強中', 1], ['今日もがんばる！', 1], ['数学が得意！', 4], ['英語が好き！', 4], ['理科マスターめざす', 4], ['社会はまかせて', 4], ['国語で勝負！', 4], ['毎日10分から', 6], ['苦手を克服中！', 6], ['テスト前は本気モード', 9], ['朝勉派です', 9], ['夜勉派です', 9], ['ふわりんと勉強中', 12], ['応用問題に挑戦中', 12], ['目指せ志望校合格！', 15], ['努力は裏切らない', 20], ['勉強の達人', 30]];
+  // ごほうび一覧（レベルが上がると使えるもの）
+  const REWARDS = [];
+  ICON_FACES.forEach(([f, lv]) => { if (lv > 1) REWARDS.push({ lv, k: 'icon', id: 'f:' + f, name: 'ふわりんアイコン' }); });
+  Object.entries(STUDY).forEach(([id, s]) => { if (s.lv > 1) REWARDS.push({ lv: s.lv, k: 'icon', id: 's:' + id, name: `勉強ふわりん（${s.name}）` }); });
+  Object.entries(RINGS).forEach(([id, r]) => { if (r.lv > 1) REWARDS.push({ lv: r.lv, k: 'ring', id, name: `アイコンリング（${r.name}${/色$/.test(r.name) ? '' : '色'}）`.replace('（スター色）', '（スター）').replace('（ゴールド色）', '（ゴールド）').replace('（ピンク色）', '（ピンク）').replace('（オレンジ色）', '（オレンジ）') }); });
+  Object.entries(DECOS).forEach(([id, d]) => { if (d.lv > 1) REWARDS.push({ lv: d.lv, k: 'deco', id, name: `アイコンデコ（${d.name}）` }); });
+  const phLv = {}; PHRASES.forEach(([p, lv]) => { if (lv > 1) (phLv[lv] = phLv[lv] || []).push(p); });
+  Object.entries(phLv).forEach(([lv, ps]) => REWARDS.push({ lv: +lv, k: 'phrase', id: ps[0], name: `ひとこと（「${ps[0]}」など${ps.length}種類）` }));
+  REWARDS.sort((a, b) => a.lv - b.lv || a.k.localeCompare(b.k));
+  const rewardsAt = (a, b) => REWARDS.filter(r => r.lv > a && r.lv <= b);
+  const nextReward = L => REWARDS.find(r => r.lv > L) || null;
+  const iconLv = id => { const [k, v] = String(id).split(':'); if (k === 'f') { const f = ICON_FACES.find(x => x[0] === v); return f ? f[1] : 99; } if (k === 's') return STUDY[v] ? STUDY[v].lv : 99; return 1; };
+
+  // 勉強ふわりんの小物（100×100 の座標・顔の画像の上に重ねる）
+  const ACCS = {
+    glasses: '<g fill="none" stroke="#1d2a44" stroke-width="2.4"><circle cx="33.5" cy="61" r="8.2" fill="rgba(200,230,255,.28)"/><circle cx="50.2" cy="62" r="8.2" fill="rgba(200,230,255,.28)"/><path d="M41.7 61.3q0.8-1.6 0.3 0M25.4 59l-6-2.2M58.3 60.4l6-2.6"/></g>',
+    pencil: '<g transform="rotate(-35 76 74)"><rect x="70" y="52" width="10" height="34" rx="2" fill="#ffc83d" stroke="#a8740c" stroke-width="1.4"/><rect x="70" y="52" width="10" height="6" fill="#ff8fa3" stroke="#a8740c" stroke-width="1.4"/><path d="M70 86h10l-5 10z" fill="#f5d3a0" stroke="#a8740c" stroke-width="1.4"/><path d="M73.4 92.8h3.2L75 96z" fill="#333"/></g>',
+    book: '<g><path d="M18 74q16-6 32 2v20q-16-8-32-2z" fill="#3d8bff" stroke="#1e4fa8" stroke-width="1.5"/><path d="M82 74q-16-6-32 2v20q16-8 32-2z" fill="#4b98ff" stroke="#1e4fa8" stroke-width="1.5"/><path d="M22 77q12-4 24 1M22 82q12-4 24 1M54 78q12-5 24-1M54 83q12-5 24-1" stroke="#fff" stroke-width="1.3" fill="none" opacity=".8"/></g>',
+    hachi: '<g><path d="M14 44q36-14 72 0l-2 9q-34-12-68 0z" fill="#fff" stroke="#c9324a" stroke-width="1.6"/><circle cx="45" cy="44.5" r="5.5" fill="#e23a55"/><path d="M84 46l9-6M84 50l10 3" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M84 46l9-6M84 50l10 3" stroke="#c9324a" stroke-width="1.4" fill="none"/><text x="30" y="50.5" font-size="7" font-weight="900" fill="#c9324a" text-anchor="middle">必</text><text x="60" y="50.5" font-size="7" font-weight="900" fill="#c9324a" text-anchor="middle">勝</text></g>',
+    phones: '<g><path d="M17 62q0-40 34-40t34 40" fill="none" stroke="#3a3f55" stroke-width="5" stroke-linecap="round"/><rect x="9" y="54" width="13" height="20" rx="6" fill="#ff6fae" stroke="#3a3f55" stroke-width="2"/><rect x="80" y="54" width="13" height="20" rx="6" fill="#ff6fae" stroke="#3a3f55" stroke-width="2"/><path d="M90 30q5 3 2 9M95 26q8 6 3 15" stroke="#9b6bff" stroke-width="2" fill="none" stroke-linecap="round"/></g>',
+    night: '<g><path d="M30 30q12-24 34-8l8 4q-22-2-30 8z" fill="#3d5bd8" stroke="#22307a" stroke-width="1.5"/><circle cx="73" cy="27" r="4" fill="#fff" stroke="#22307a" stroke-width="1.2"/><path d="M83 12a8 8 0 1 0 7 11a6.5 6.5 0 1 1-7-11z" fill="#ffd75e"/><path d="M14 22l1.5 3 3 .5-2.2 2 .6 3-2.9-1.5-2.9 1.5.6-3-2.2-2 3-.5z" fill="#ffe680"/></g>',
+    cap: '<g><path d="M18 30l32-12 32 12-32 12z" fill="#1d2a44" stroke="#0c1222" stroke-width="1.2"/><path d="M32 35v9q18 8 36 0v-9l-18 7z" fill="#26365a"/><path d="M80 31v15" stroke="#ffd75e" stroke-width="1.8"/><circle cx="80" cy="47.5" r="2.6" fill="#ffd75e"/></g>',
+    crown: '<g><path d="M28 34l4-18 10 10 8-14 8 14 10-10 4 18z" fill="#ffd75e" stroke="#b9860a" stroke-width="1.6" stroke-linejoin="round"/><circle cx="50" cy="26" r="2.6" fill="#ff5a6e"/><circle cx="38" cy="29" r="2" fill="#3d8bff"/><circle cx="62" cy="29" r="2" fill="#22c07e"/></g>'
+  };
+  // アイコンデコ（右下の丸いバッジ・24×24）
+  const DECO_SVG = {
+    pen: '<g transform="rotate(40 12 12)"><rect x="9.5" y="2" width="5" height="15" rx="1" fill="#3d8bff"/><rect x="9.5" y="2" width="5" height="3" fill="#cfd8e6"/><rect x="11.2" y="0.6" width="1.6" height="2" fill="#cfd8e6"/><path d="M9.5 17h5l-2.5 4z" fill="#e9eef6"/><path d="M11.4 19.8h1.2L12 21.2z" fill="#333"/><rect x="10.6" y="7" width="2.8" height="1.4" fill="#fff" opacity=".7"/></g>',
+    eraser: '<g transform="rotate(-25 12 12)"><rect x="4" y="8" width="16" height="9" rx="1.5" fill="#fff" stroke="#8a93a6" stroke-width="1"/><rect x="11" y="8" width="9" height="9" fill="#3d8bff"/><rect x="13" y="10.5" width="5" height="4" fill="#fff" opacity=".85"/></g>',
+    ruler: '<g transform="rotate(-35 12 12)"><rect x="2" y="9" width="20" height="7" rx="1" fill="#ffd75e" stroke="#b9860a" stroke-width=".8"/><path d="M5 9v3M8 9v2M11 9v3M14 9v2M17 9v3M20 9v2" stroke="#7a5a08" stroke-width=".9"/></g>',
+    flask: '<g><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3" fill="#e8f6ff" stroke="#3a6ea8" stroke-width="1.3"/><path d="M7 16h10l1.4 2.6a1 1 0 0 1-1 1.4H6.6a1 1 0 0 1-1-1.4z" fill="#22c07e"/><circle cx="11" cy="13" r="1" fill="#22c07e"/></g>',
+    globe: '<g><circle cx="12" cy="11" r="7.5" fill="#3d8bff" stroke="#1e4fa8" stroke-width="1"/><path d="M8 7q3 1 2 4t3 3M14 5q2 2 1 4M10 16q2-2 5-1" stroke="#22c07e" stroke-width="2.2" fill="none" stroke-linecap="round"/><path d="M12 18.5v3M8 22h8" stroke="#8a6b3d" stroke-width="1.6"/></g>',
+    star: '<path d="M12 2.5l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 16.9l-5.6 3 1.1-6.3L2.9 9.2l6.3-.9z" fill="#ffd75e" stroke="#c99a12" stroke-width="1"/>',
+    sakura: '<g fill="#ffb3cf" stroke="#e2709a" stroke-width=".8">' + [0, 72, 144, 216, 288].map(a => `<ellipse cx="12" cy="6.4" rx="3.3" ry="4.6" transform="rotate(${a} 12 12)"/>`).join('') + '<circle cx="12" cy="12" r="2.2" fill="#ffe07a" stroke="#d9a520"/></g>',
+    crown: '<path d="M3.5 17.5l1.5-10 4.5 4.5L12 5l2.5 7 4.5-4.5 1.5 10z" fill="#ffd75e" stroke="#b9860a" stroke-width="1.1" stroke-linejoin="round"/><rect x="3.5" y="17.5" width="17" height="2.6" rx=".8" fill="#e8a317"/>',
+    trophy: '<g><path d="M7 3h10v5a5 5 0 0 1-10 0z" fill="#ffd75e" stroke="#b9860a" stroke-width="1"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4" stroke="#b9860a" stroke-width="1.2" fill="none"/><path d="M12 13v4M8.5 21h7l-1-4h-5z" fill="#e8a317" stroke="#b9860a" stroke-width="1"/></g>'
+  };
+  const iconFace = id => { const [k, v] = String(id || 'f:normal').split(':'); if (k === 's' && STUDY[v]) return STUDY[v].face; if (k === 'f') return v; return 'normal'; };
+  // アイコン（リング・デコつき）。o: {size, ring, deco, icon, img}
+  function avatarHtml(o) {
+    o = Object.assign({}, S.prof, o || {});
+    const size = o.size || 40; const id = o.icon || 'f:normal'; const k = id.split(':')[0];
+    const rg = RINGS[o.ring] || RINGS.none; const ringBg = rg.g || rg.c || '';
+    const inner = k === 'c' && o.img ? `<img src="${esc(o.img)}" alt="" class="av-img">` : `<img src="${faceSrc(iconFace(id))}" alt="" class="av-face">${k === 's' && ACCS[id.slice(2)] ? `<svg class="av-acc" viewBox="0 0 100 100" aria-hidden="true">${ACCS[id.slice(2)]}</svg>` : ''}`;
+    const deco = o.deco && DECO_SVG[o.deco] && o.noDeco !== true ? `<span class="av-deco"><svg viewBox="0 0 24 24" aria-hidden="true">${DECO_SVG[o.deco]}</svg></span>` : '';
+    return `<span class="av${ringBg ? ' has-ring' : ''}${o.cls ? ' ' + o.cls : ''}" style="--s:${size}px${ringBg ? `;--ring:${ringBg}` : ''}" role="img" aria-label="${esc(o.label || 'アイコン')}"><span class="av-in">${inner}</span>${deco}</span>`;
+  }
+  // エンブレム（実績）
+  const totalStudyMs = () => sum(Object.values(S.timer.log || {}).map(l => (l && +l.total) || 0));
+  const EMBLEMS = [
+    { id: 'first', name: 'はじめの一歩', d: 'スタディーズを1回プレイ', c: '#3d8bff', g: '1', ok: () => S.study.sessions.length >= 1 },
+    { id: 'login7', name: '7日ログイン', d: 'ログイン日数が7日', c: '#22c07e', g: '7', ok: () => S.lv.days >= 7 },
+    { id: 'login30', name: '30日ログイン', d: 'ログイン日数が30日', c: '#22a0c0', g: '30', ok: () => S.lv.days >= 30 },
+    { id: 'login100', name: '100日ログイン', d: 'ログイン日数が100日', c: '#e8a317', g: '100', ok: () => S.lv.days >= 100 },
+    { id: 'rankS', name: 'はじめてのS', d: 'Sランクをとる', c: '#ff5a6e', g: 'S', ok: () => S.study.sessions.some(s => s.rank === 'S') },
+    { id: 's10', name: 'Sランク10回', d: 'Sランクを10回とる', c: '#d9457f', g: 'S10', ok: () => S.study.sessions.filter(s => s.rank === 'S').length >= 10 },
+    { id: 'adv', name: '応用モード解放', d: 'どれかの単元の応用モードを解放', c: '#9b6bff', g: '応', ok: () => Object.keys(S.lv.adv).length >= 1 },
+    { id: 'advS', name: '応用マスター', d: '応用モードでSランクをとる', c: '#6b3dd8', g: '極', ok: () => S.study.sessions.some(s => s.adv && s.rank === 'S') },
+    { id: 'all5', name: '5教科コンプ', d: '5教科すべてでスタディーズをプレイ', c: '#ff9a3d', g: '5', ok: () => new Set(S.study.sessions.map(s => s.s)).size >= 5 },
+    { id: 'q100', name: '正解100問', d: '合計100問正解する', c: '#2bb39a', g: '100', ok: () => sum(S.study.sessions.map(s => s.c || 0)) >= 100 },
+    { id: 'q1000', name: '正解1000問', d: '合計1000問正解する', c: '#178a74', g: '千', ok: () => sum(S.study.sessions.map(s => s.c || 0)) >= 1000 },
+    { id: 'time10', name: '10時間勉強', d: 'タイマーの合計が10時間', c: '#5a7dff', g: '10h', ok: () => totalStudyMs() >= 36e6 },
+    { id: 'lv10', name: 'レベル10', d: 'Lv.10になる', c: '#3dbbff', g: 'Lv10', ok: () => myLv() >= 10 },
+    { id: 'lv20', name: 'レベル20', d: 'Lv.20になる', c: '#e8a317', g: 'Lv20', ok: () => myLv() >= 20 }
+  ];
+  const EMB = {}; EMBLEMS.forEach(e => { EMB[e.id] = e; });
+  const embSvg = (e, on) => `<svg viewBox="0 0 48 48" class="emb${on ? '' : ' off'}" aria-hidden="true"><path d="M24 3l17 8v13c0 10-7.5 17.5-17 21C14.5 41.5 7 34 7 24V11z" fill="${on ? e.c : '#8a93a6'}" opacity="${on ? 1 : 0.35}"/><path d="M24 7l13.5 6.4V24c0 8-5.8 14-13.5 17-7.7-3-13.5-9-13.5-17V13.4z" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.4"/><text x="24" y="${e.g.length > 2 ? 29 : 30.5}" text-anchor="middle" font-size="${e.g.length > 3 ? 9.5 : e.g.length > 2 ? 11 : 15}" font-weight="900" fill="#fff">${esc(e.g)}</text></svg>`;
+  // プレイヤーID（アカウントから決まる10けた）
+  const playerId = () => { const h = SG.hashStr((me && me.id) || 'guest'); const h2 = SG.hashStr('sg' + ((me && me.id) || 'guest')); const s = String(h % 100000).padStart(5, '0') + String(h2 % 100000).padStart(5, '0'); return s.replace(/(\d{4})(\d{4})(\d{2})/, '$1 $2 $3'); };
 
   // sound
   let actx = null;
@@ -406,6 +510,7 @@
   function onHide() { if (T.a && T.a.running) T.pause(true); }
   function onShow() {
     if (!me) return;
+    checkLogin();
     const a = T.a; if (!a || a.running || !a.auto) return;
     if (a.day !== today()) {
       const ms = T.finish();
@@ -438,6 +543,46 @@
     const tp = document.querySelector('[data-t="tpct"]'); if (tp) tp.textContent = targetLine();
   }
 
+  // 以前の記録から応用モードの解放を引きつぐ
+  function migrateLv() {
+    (S.study.sessions || []).forEach(s => { if (!s.rv && !s.es && !s.adv && SG.UNIT[s.u] && !SG.UNIT[s.u].adv && ADV_OK.includes(s.rank)) S.lv.adv[s.u] = 1; });
+    if (!Array.isArray(S.prof.emb)) S.prof.emb = [];
+  }
+  // ログインボーナス（ログインした日数で経験値がもらえる）
+  function checkLogin() {
+    if (!me || !S.profile || !S.tutorialDone) return;
+    const d = today(); if (S.lv.last === d) return;
+    S.lv.last = d; S.lv.days = (S.lv.days || 0) + 1;
+    const xp = loginXp(S.lv.days); const before = myLv(); S.lv.exp += xp; const after = myLv();
+    save();
+    const days = S.lv.days;
+    const nextTxt = days < 15 ? `16日目からは毎日 +50 EXP になるよ…` : days < 99 ? `100日目からは +60 EXP になるよ…` : 'これからも毎日 +60 EXP だよ…';
+    setTimeout(() => {
+      if (!me) return;
+      modal({ title: 'ログインボーナス', dismiss: false,
+        body: `<div class="lb-box"><div class="lb-day">ログイン <b>${days}</b> 日目</div><div class="xp-big">+${xp} <small>EXP</small></div>${lvBarHtml()}</div>${fuwa(`きょうも来てくれてうれしい…${nextTxt}`, 'love', 'sm')}`,
+        buttons: [{ label: '受けとる', cls: 'primary', act: () => { beep('ok'); if (after > before) setTimeout(() => levelUpModal(before, after), 220); if (cur.name === 'home' || cur.name === 'profile') render(); } }] });
+    }, 380);
+  }
+  function lvBarHtml(exp) {
+    const li = lvInfo(exp === undefined ? S.lv.exp : exp); const w = li.max ? 100 : Math.round(li.cur / li.need * 100);
+    return `<div class="lvline"><b>Lv.${li.L}</b><div class="bar xp"><i style="width:${w}%"></i></div><span>${li.max ? 'MAX' : `${li.cur.toLocaleString()} / ${li.need.toLocaleString()}`}</span></div>`;
+  }
+  function rewardLi(r) {
+    let pv = '';
+    if (r.k === 'icon') pv = avatarHtml({ icon: r.id, size: 40, ring: 'none', deco: 'none' });
+    else if (r.k === 'ring') pv = avatarHtml({ size: 40, ring: r.id, deco: 'none' });
+    else if (r.k === 'deco') pv = `<span class="rw-deco"><svg viewBox="0 0 24 24" aria-hidden="true">${DECO_SVG[r.id]}</svg></span>`;
+    else pv = `<span class="rw-ph">${ICON.spark}</span>`;
+    return `<li>${pv}<span class="grow"><b>${esc(r.name)}</b><small>Lv.${r.lv}</small></span></li>`;
+  }
+  function levelUpModal(before, after) {
+    const rw = rewardsAt(before, after); beep('done');
+    modal({ title: 'レベルアップ！',
+      body: `<div class="lvup"><div class="lvup-av">${avatarHtml({ size: 96 })}</div><div class="lvup-n">Lv.${before} <span aria-hidden="true">→</span> <b>Lv.${after}</b></div>${rw.length ? `<div class="sub" style="margin:10px 0 6px">新しく使えるようになったもの</div><ul class="rw-list">${rw.map(rewardLi).join('')}</ul>` : `<p class="sub">次のごほうびは ${(nextReward(after) || {}).lv ? 'Lv.' + nextReward(after).lv : '—'} で手に入るよ</p>`}</div>`,
+      buttons: (rw.length ? [{ label: '設定する', act: () => { go('profile'); } }] : []).concat([{ label: 'OK', cls: 'primary' }]) });
+  }
+
   // ================= router =================
   let cur = { name: 'title', p: {} }; let hist = [];
   const OPEN = ['title', 'login', 'signup', 'terms']; // ログインしていなくても開ける画面
@@ -454,7 +599,7 @@
   function back() { const prev = hist.pop(); if (!prev) { go('home'); return; } if (cur.name === 'quiz' && quiz && !quiz.done) { hist.push(prev); confirmQuit(() => { quiz = null; hist.pop(); cur = prev; render(); }); return; } cur = prev; render(); window.scrollTo(0, 0); }
 
   const NAV = [['home', 'ホーム', 'home'], ['study', '勉強', 'book'], ['timer', 'タイマー', 'timer'], ['schedule', 'スケジュール', 'cal'], ['weak', '苦手', 'chart']];
-  const tabOf = n => ({ understand: 'study', quiz: 'study', result: 'study', weakUnit: 'weak' }[n] || n);
+  const tabOf = n => ({ understand: 'study', quiz: 'study', result: 'study', weakUnit: 'weak', profile: 'home' }[n] || n);
   function navHtml() {
     const t = tabOf(cur.name);
     return `<nav class="nav" aria-label="メインメニュー">${NAV.map(([id, l, ic]) => `<button data-act="nav" data-to="${id}" class="${t === id ? 'on' : ''}" aria-label="${l}"${t === id ? ' aria-current="page"' : ''}>${ICON[ic]}<span>${l}</span>${id === 'timer' && T.a ? '<i class="dot"></i>' : ''}</button>`).join('')}</nav>`;
@@ -499,7 +644,7 @@
   const sessionsOf = (filter) => S.study.sessions.filter(filter);
   function weakRate(list, last) { const l = list.slice(-(last || 5)); const n = sum(l.map(s => s.n)); if (!n) return null; return 100 - Math.round(sum(l.map(s => s.c)) / n * 100); }
   const unitWeak = uid => weakRate(sessionsOf(s => s.u === uid), 5);
-  const subjWeak = sub => weakRate(sessionsOf(s => s.s === sub), 10);
+  const subjWeak = sub => weakRate(sessionsOf(s => s.s === sub && !s.adv), 10);
   const wrongOf = uid => (S.study.wrong[uid] || []).filter(id => SG.byId(id));
   const pcCls = v => (v >= 50 ? 'hi' : v >= 25 ? 'mid' : 'lo');
 
@@ -513,6 +658,7 @@
     { ic: 'timer', t: 'タイマー', d: 'ホームの大きなボタンでスタート', f: 'アプリを離れると自動で一時停止…', face: 'fight', hue: 'var(--ok)' },
     { ic: 'cal', t: 'スケジュール', d: '1日の予定を5つまで', f: '勉強のリズムを作ろう…', face: 'wink', hue: 'var(--c-ja)' },
     { ic: 'chart', t: '苦手率', d: '苦手をグラフでチェック', f: 'まちがえた問題は次に復習…', face: 'smug', hue: 'var(--c-en)' },
+    { ic: 'flame', t: 'レベル', d: '勉強とログインで経験値ゲット', f: 'Bランク以上で応用モードも…', face: 'sparkle', hue: '#ff6a5c' },
     { ic: 'gear', t: '設定', d: '色やサウンドは右上の歯車から', f: '好きな色にしてね…', face: 'love', hue: 'var(--ac)' }
   ];
   const SHORT_MS = 4200;
@@ -522,7 +668,7 @@
     p.name = p.name.trim();
     S.profile = Object.assign({}, p); S.tutorialDone = true;
     if (!S.ui.grade) S.ui.grade = p.grade;
-    save(); tut = null; beep('done'); hist = []; cur = { name: 'home', p: {} }; render();
+    save(); tut = null; beep('done'); hist = []; cur = { name: 'home', p: {} }; render(); checkLogin();
   }
   function shortsHtml(st, p) {
     const idx = st - FEAT0; const total = FEATS.length + 1; const last = idx >= FEATS.length;
@@ -655,6 +801,7 @@
           <div class="stat"><b>${av === null ? '—' : SG.fmtDur(av)}</b><span>${T.avgDays() > 1 ? T.avgDays() + '日平均' : '平均'}</span></div>
           <div class="stat"><b>${st}<small style="font-size:12px">日</small></b><span>連続記録</span></div>
         </div>
+        <button class="lv-mini" data-act="nav" data-to="profile" aria-label="レベルとプロフィール">${lvBarHtml()}</button>
         ${tgt ? `<div style="margin-top:12px"><div class="row between sub"><span>家での目標 ${SG.fmtDur(tgt * 60000)}</span><span>${Math.min(100, pct(homeT, tgt * 60000))}%</span></div><div class="bar" style="margin-top:4px"><i style="width:${Math.min(100, pct(homeT, tgt * 60000))}%"></i></div></div>` : ''}
       </section>
       <div class="quick q3">
@@ -667,7 +814,7 @@
       ${weakUnits.length ? weakUnits.map(({ u, w }) => `<button class="list-btn" data-act="weakUnit" data-u="${u.id}"><span class="unit-ico" style="background:${subColor(u.sub)};color:${subInk(u.sub)};width:36px;height:36px;font-size:14px">${SG.SUBJ[u.sub].short}</span><span class="grow"><b style="display:block">${esc(SG.UNIT_NAMES[u.id])}</b><span class="sub">${SG.SUBJ[u.sub].name}・${SG.gradeLabel(u)}${wrongOf(u.id).length ? `・復習 ${wrongOf(u.id).length}問` : ''}</span></span><span class="pc ${pcCls(w)}" style="font-weight:900">${w}%</span>${ICON.chev}</button>`).join('') : `<div class="card empty">${fuwa('スタディーズをプレイすると、苦手な単元がここに出るよ…', 'question', 'sm')}</div>`}
       ${recent.length ? `<div class="sec-title">さいきんの結果</div><section class="card tight">${recent.map(s => `<div class="kv"><span class="row" style="gap:8px"><span class="sdot" style="background:${subColor(s.s)}"></span><span>${esc(SG.UNIT_NAMES[s.u] || s.u)}${s.rv ? ' <span class="tag">復習</span>' : ''}</span></span><span class="row" style="gap:8px"><span class="sub">${s.c}/${s.n}</span><b style="width:22px;text-align:center">${s.rank}</b></span></div>`).join('')}</section>` : ''}`;
     return {
-      html: layout({ head: `<div class="brand grow"><img src="img/icon-192.png" alt="" width="30" height="30"><h1>Study <b>Go</b></h1></div><button class="icon-btn" data-act="nav" data-to="settings" aria-label="設定">${ICON.gear}</button>`, body }),
+      html: layout({ head: `<div class="brand grow"><img src="img/icon-192.png" alt="" width="30" height="30"><h1>Study <b>Go</b></h1></div><button class="me-chip" data-act="nav" data-to="profile" aria-label="プロフィール（Lv.${myLv()}）">${avatarHtml({ size: 30, noDeco: true })}<b>Lv.${myLv()}</b></button><button class="icon-btn" data-act="nav" data-to="settings" aria-label="設定">${ICON.gear}</button>`, body }),
       h: {
         weakUnit(b) { go('weakUnit', { u: b.dataset.u }); },
         hloc(b) { S.timer.loc = b.dataset.v; save(); beep('tap'); render(); },
@@ -697,7 +844,9 @@
         und(b) { go('understand', { u: b.dataset.u, i: 0 }); },
         play(b) { startQuiz(b.dataset.u, false); },
         review(b) { startQuiz(b.dataset.u, true); },
-        essay(b) { startQuiz(b.dataset.u, false, { essay: true }); }
+        essay(b) { startQuiz(b.dataset.u, false, { essay: true }); },
+        adv(b) { startQuiz(SG.advId(b.dataset.u), false); },
+        advLock(b) { const u = SG.UNIT[b.dataset.u]; modal({ title: '応用モード', body: `${fuwa(`「${u.short || u.name}」のスタディーズで B ランク以上（70点以上）をとると、むずかしい応用問題に挑戦できるようになるよ…`, 'question', 'sm')}`, buttons: [{ label: 'スタディーズをする', cls: 'primary', act: () => { startQuiz(u.id, false); } }, { label: 'とじる' }] }); }
       }
     };
   }
@@ -713,7 +862,15 @@
       </div>
       ${u.essay ? `<button class="btn sm ghost block" style="margin-top:8px" data-act="essay" data-u="${u.id}">${ICON.pen}自由英作文だけ練習（3問）</button>` : ''}
       ${wr ? `<button class="btn sm ghost block" style="margin-top:8px" data-act="review" data-u="${u.id}">${ICON.refresh}まちがえた問題だけ復習（${wr}問）</button>` : ''}
+      ${advRow(u)}
     </article>`;
+  }
+  // 応用モード（スタディーズで B ランク以上をとると解放）
+  function advRow(u) {
+    const aid = SG.advId(u.id);
+    if (!S.lv.adv[u.id]) return `<button class="adv-btn lock" data-act="advLock" data-u="${u.id}">${ICON.lock}<span class="grow"><b>応用モード</b><small>スタディーズで B ランク以上をとると解放</small></span></button>`;
+    const ss = sessionsOf(s => s.u === aid); const best = ss.length ? Math.max(...ss.map(s => s.sc || 0)) : null; const wa = wrongOf(aid).length;
+    return `<button class="adv-btn" data-act="adv" data-u="${u.id}">${ICON.flame}<span class="grow"><b>応用モード</b><small>むずかしい応用問題 ${SG.ADV_N}問・毎回10問${wa ? `・復習 ${wa}問` : ''}</small></span>${best !== null ? `<span class="adv-best">${best}<small>点</small></span>` : '<span class="tag adv">NEW</span>'}</button>`;
   }
 
   // ================= understand =================
@@ -778,15 +935,17 @@
   function decideMode(q) {
     if (q.w === 'essay') return { q, mode: 'essay' };
     if (q.w === 'fill') return { q, mode: 'fill', vals: {} };
+    if (q.mode === 'input' && !q.w) return { q, mode: 'input' }; // 応用モード：記述式
     const ch = ensureChoices(q);
     let mode;
     if (q.mode === 'choice') mode = 'choice';
+    else if (q.w === 'order' && q.mode === 'order') mode = 'order';
     else if (q.w === 'order') mode = ch.length >= 2 && R.chance(0.5) ? 'choice' : 'order';
     else mode = R.chance(0.5) ? 'choice' : 'input';
     if (mode === 'choice' && ch.length < 1) mode = q.w === 'order' ? 'order' : 'input';
     const it = { q, mode };
     if (mode === 'choice') it.opts = R.shuffle([String(q.a)].concat(ch));
-    if (mode === 'order') { let t = R.shuffle(q.order); for (let k = 0; k < 5 && t.join(' ') === q.order.join(' '); k++) t = R.shuffle(q.order); it.tiles = t; it.picked = []; }
+    if (mode === 'order') { const src = q.order.concat(q.extra || []); let t = R.shuffle(src); for (let k = 0; k < 5 && t.join(' ') === q.order.join(' '); k++) t = R.shuffle(src); it.tiles = t; it.picked = []; }
     return it;
   }
   function startQuiz(uid, reviewOnly, opt) {
@@ -804,7 +963,7 @@
       main = R.shuffle(wrong).slice(0, 20).map(id => SG.byId(id)).filter(Boolean);
       if (!main.length) { toast('復習する問題はないよ'); return; }
     } else {
-      const n = u.nyushi ? 20 : R.int(10, 20);
+      const n = u.adv ? 10 : u.nyushi ? 20 : R.int(10, 20);
       const nr = wrong.length ? Math.min(wrong.length, R.int(1, 3)) : 0;
       rev = R.shuffle(wrong).slice(0, nr).map(id => SG.byId(id)).filter(Boolean);
       rev.forEach(q => keys.add(SG.qKey(q)));
@@ -829,8 +988,9 @@
     const u = SG.UNIT[quiz.uid]; const it = quiz.items[quiz.i]; const q = it.q; const N = quiz.items.length;
     const keyset = u.sub === 'ja' ? KEYS.ja : KEYS.other;
     const isEn = u.sub === 'en';
-    const modeLbl = { choice: '選択式', input: '記述式', order: '並べかえ', essay: '自由英作文', fill: '図に書き込み' }[it.mode];
+    const modeLbl = { choice: '選択式', input: '記述式', order: '並べかえ', essay: '自由英作文', fill: q.fig ? '図に書き込み' : '連問（すべて正解で得点）' }[it.mode];
     const isFill = it.mode === 'fill';
+    const nExtra = (q.extra || []).length;
     let area = '';
     if (it.mode === 'essay') {
       const cnt = SG.essay.counts(it.user || '');
@@ -839,10 +999,13 @@
         <div class="essay-count" aria-live="polite"><span data-ec="w">${cnt.w}</span> 語・<span data-ec="s">${cnt.s}</span> 文</div></div>`;
     } else if (it.mode === 'choice') {
       area = `<div class="choices">${it.opts.map((c, k) => `<button class="choice" data-act="pick" data-k="${keyset[k]}" data-i="${k}" ${it.answered ? 'disabled' : ''}>${fmt(withUn(q, c))}</button>`).join('')}</div>`;
-    } else if (isFill) {
+    } else if (isFill && q.fig) {
       area = `<p class="sub fill-note">図の中の四角に答えを書きこんでね（ひらがな・カタカナでもOK）</p>`;
+    } else if (isFill) {
+      const PH = { kana: '答えを入力（ひらがなでもOK）', ja: '答えを入力', en: '英語で入力', num: '数字で入力', math: '答えを入力' };
+      area = `<div class="mparts">${(q.blanks || []).map((b, j) => { const st = it.answered && it.res ? (it.res[j] ? ' ok' : ' ng') : ''; return `<label class="mpart${st}"><span class="mq"><b class="mk">（${esc(b.k)}）</b>${fmt(b.q || '')}</span><span class="mrow"><input class="input fbox minp" data-k="${esc(b.k)}" data-in="fin" data-key="fkey" value="${esc(it.vals[b.k] || '')}" placeholder="${PH[b.inp || 'kana']}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" ${b.inp === 'num' ? 'inputmode="decimal"' : ''} aria-label="（${esc(b.k)}）の答え" ${it.answered ? 'disabled' : ''}>${b.un ? `<span class="un">${esc(b.un)}</span>` : ''}</span></label>`; }).join('')}</div>`;
     } else if (it.mode === 'order') {
-      area = `<div class="order-ans${q.sep ? ' seq' : ''}" id="oa" data-empty="${q.sep ? '古いものから順にタップしてならべよう' : 'ここに単語をならべよう'}">${it.picked.map((ti, k) => `<button class="tile" data-act="unpick" data-k="${k}">${esc(it.tiles[ti])}</button>`).join(q.sep ? '<span class="seq-ar" aria-hidden="true">→</span>' : '')}</div><div class="order-pool">${it.tiles.map((t, k) => `<button class="tile ${it.picked.includes(k) ? 'used' : ''}" data-act="tpick" data-k="${k}">${esc(t)}</button>`).join('')}</div>`;
+      area = `<div class="order-ans${q.sep ? ' seq' : ''}" id="oa" data-empty="${q.sep ? '古いものから順にタップしてならべよう' : nExtra ? 'ここに単語をならべよう（使わない語が1つ）' : 'ここに単語をならべよう'}">${it.picked.map((ti, k) => `<button class="tile" data-act="unpick" data-k="${k}">${esc(it.tiles[ti])}</button>`).join(q.sep ? '<span class="seq-ar" aria-hidden="true">→</span>' : '')}</div><div class="order-pool">${it.tiles.map((t, k) => `<button class="tile ${it.picked.includes(k) ? 'used' : ''}" data-act="tpick" data-k="${k}">${esc(t)}</button>`).join('')}</div>`;
     } else {
       const inp = q.inp || 'math';
       const ph = { math: '答えを入力（例：3/4、x = 2）', en: '英語で入力', kana: 'ひらがなで入力', ja: '答えを入力', num: '数字で入力' }[inp];
@@ -855,11 +1018,11 @@
     const fb = it.answered ? feedbackHtml(it) : '';
     const body = `
       <div class="qtop"><button class="icon-btn" data-act="quit" aria-label="やめる">${ICON.x}</button><div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${N}" aria-valuenow="${quiz.i + 1}"><i style="width:${(quiz.i + (it.answered ? 1 : 0)) / N * 100}%"></i></div><span class="qnum">${quiz.i + 1}/${N}</span></div>
-      <div class="mode-tag"><span class="tag" style="background:${subColor(u.sub)};color:${subInk(u.sub)}">${SG.SUBJ[u.sub].name}</span><span class="tag">${esc(q.tag || u.name)}</span><span class="tag ac">${modeLbl}</span>${it.rv ? '<span class="tag warn">復習</span>' : ''}</div>
+      <div class="mode-tag"><span class="tag" style="background:${subColor(u.sub)};color:${subInk(u.sub)}">${SG.SUBJ[u.sub].name}</span><span class="tag">${esc(q.tag || u.name)}</span><span class="tag ac">${modeLbl}</span>${q.adv ? '<span class="tag adv">応用</span>' : ''}${it.rv ? '<span class="tag warn">復習</span>' : ''}</div>
       <section class="qcard">
         ${q.passage ? `<div class="passage-h">本文</div><div class="passage ${isEn ? 'en' : ''}">${fmt(q.passage)}</div>` : ''}
         <div class="qtext">${fmt(q.q)}</div>
-        ${isFill ? fillFig(it) : q.fig ? `<div class="fig">${SG.fig.render(q.fig)}</div>` : ''}
+        ${isFill && q.fig ? fillFig(it) : q.fig ? `<div class="fig">${SG.fig.render(q.fig)}</div>` : ''}
       </section>
       ${area}
       ${it.hint && !it.answered ? `<div class="hint-box">${fuwa(q.hint || 'まずは問題文をゆっくり読んでみよう…', 'question', 'sm')}</div>` : ''}
@@ -901,13 +1064,14 @@
             keepFill(it);
             const bl = q.blanks || [];
             const miss = bl.find(b => !String(it.vals[b.k] || '').trim());
-            if (miss) { toast(`（${miss.k}）にも書きこんでね`); const el = app.querySelector(`.fbox[data-k="${miss.k}"]`); if (el) el.focus(); return; }
-            it.res = bl.map(b => !!SG.check({ a: b.a, acc: b.acc || [], inp: 'kana' }, String(it.vals[b.k])));
+            if (miss) { toast(q.fig ? `（${miss.k}）にも書きこんでね` : `（${miss.k}）にも答えてね`); const el = app.querySelector(`.fbox[data-k="${miss.k}"]`); if (el) el.focus(); return; }
+            it.res = bl.map(b => !!SG.check({ a: b.a, acc: b.acc || [], inp: b.inp || 'kana' }, String(it.vals[b.k])));
             answer(it, bl.map(b => `${b.k} ${String(it.vals[b.k]).trim()}`).join('・'), it.res.every(Boolean));
             return;
           }
           if (it.mode === 'order') {
-            if (it.picked.length < it.tiles.length) { toast(q.sep ? 'すべてならべてね' : 'すべての単語をならべてね'); return; }
+            const need = it.tiles.length - nExtra;
+            if (it.picked.length !== need) { toast(nExtra ? (it.picked.length > need ? `使わない語が${nExtra}つあるよ。${need}語でならべてね` : `${need}語をならべてね（使わない語が${nExtra}つ）`) : q.sep ? 'すべてならべてね' : 'すべての単語をならべてね'); return; }
             if (q.sep) { const s = it.picked.map(k => it.tiles[k]).join(q.sep); answer(it, s, s === String(q.a)); return; }
             const end = /[?？]$/.test(q.a) ? '?' : '.';
             const s = it.picked.map(k => it.tiles[k]).join(' ') + end;
@@ -962,7 +1126,7 @@
     const q = it.q; const m = it.ok ? OKMSG[(quiz.i) % OKMSG.length] : NGMSG[(quiz.i) % NGMSG.length];
     if (it.mode === 'essay' && it.essay) return essayFeedback(it, m);
     if (it.mode === 'fill' && it.res) {
-      const list = `<ul class="fill-list">${(q.blanks || []).map((b, j) => `<li class="${it.res[j] ? 'ok' : 'ng'}">${it.res[j] ? ICON.check : ICON.x}<span><b>（${esc(b.k)}）${esc(b.a)}</b>${it.res[j] ? '' : `<small>あなたの答え：${esc(String(it.vals[b.k] || '').trim())}</small>`}</span></li>`).join('')}</ul>`;
+      const list = `<ul class="fill-list">${(q.blanks || []).map((b, j) => `<li class="${it.res[j] ? 'ok' : 'ng'}">${it.res[j] ? ICON.check : ICON.x}<span><b>（${esc(b.k)}）${esc(b.a)}${esc(b.un || '')}</b>${it.res[j] ? '' : `<small>あなたの答え：${esc(String(it.vals[b.k] || '').trim())}</small>`}</span></li>`).join('')}</ul>`;
       if (it.ok) return `<div class="feedback ok" role="status"><h3>${ICON.check}${m[0]}</h3>${list}${q.exp ? `<div class="exp">${fmt(q.exp)}</div>` : ''}</div>`;
       return `<div class="feedback ng" role="status"><h3>${ICON.x}不正解</h3>${list}${q.exp ? `<div class="exp">${fmt(q.exp)}</div>` : ''}<div style="margin-top:10px">${fuwa(m[0] + 'この問題は次回の復習に入れておくね…', m[1], 'sm')}</div></div>`;
     }
@@ -989,9 +1153,20 @@
     Object.entries(tags).forEach(([t, [cc, nn]]) => { ts[t] = ts[t] || [0, 0]; ts[t][0] += cc; ts[t][1] += nn; });
     const ses = { t: Date.now(), d: today(), u: z.uid, s: u.sub, n, c, h, sc: score, rank, tags, dur: Date.now() - z.start, rv: z.review ? 1 : 0 };
     if (z.essayOnly) ses.es = 1;
+    if (u.adv) ses.adv = 1;
+    // 経験値：その日はじめてプレイした単元はそのまま、2回目からは半分
+    const dk = today(); const pk = dk + '|' + z.uid; const cnt = S.lv.plays[pk] || 0;
+    Object.keys(S.lv.plays).forEach(k => { if (!k.startsWith(dk + '|')) delete S.lv.plays[k]; });
+    S.lv.plays[pk] = cnt + 1;
+    const xp = cnt ? Math.ceil(RANK_XP[rank] / 2) : RANK_XP[rank];
+    const exp0 = S.lv.exp, before = myLv(); S.lv.exp += xp; const after = myLv();
+    ses.xp = xp; if (cnt) ses.x2 = 1;
+    // 応用モードの解放（ふつうのスタディーズで B ランク以上）
+    let unlock = false;
+    if (!u.adv && !z.review && !z.essayOnly && ADV_OK.includes(rank) && !S.lv.adv[z.uid]) { S.lv.adv[z.uid] = 1; unlock = true; }
     S.study.sessions.push(ses); if (S.study.sessions.length > 800) S.study.sessions = S.study.sessions.slice(-800);
     save(); beep('done');
-    go('result', { ses, items: items.map(x => ({ q: x.q, ok: x.ok, user: x.user })) }, { replace: true });
+    go('result', { ses, items: items.map(x => ({ q: x.q, ok: x.ok, user: x.user })), xp: { xp, cnt, exp0, before, after }, unlock }, { replace: true });
   }
 
   // ================= result =================
@@ -1010,6 +1185,8 @@
         <p class="score-line"><b style="font-size:22px">${s.sc}</b> 点　<span class="sub">正解 ${s.c} / ${s.n}${s.h ? `・ヒント ${s.h}回` : ''}・${SG.fmtDur(s.dur, true)}</span></p>
         <div style="margin-top:12px;text-align:left">${fuwa(RANK_MSG[s.rank], RANK_FACE[s.rank])}</div>
       </section>
+      ${p.xp ? `<section class="card xp-card"><div class="row between"><b>経験値</b><span class="xp-gain">+${p.xp.xp} EXP</span></div><p class="sub" style="margin:2px 0 8px">ランク${s.rank}${p.xp.cnt ? '・この単元は今日2回目以降なので半分' : '・今日はじめてのプレイ'}</p>${lvBarHtml()}</section>` : ''}
+      ${p.unlock ? `<section class="card adv-unlock"><div class="row" style="gap:12px">${ICON.flame}<div class="grow"><b>応用モードが解放されたよ！</b><div class="sub">この単元のむずかしい応用問題（${SG.ADV_N}問）に挑戦できるよ</div></div></div><button class="btn primary block" style="margin-top:10px" data-act="toAdv">${ICON.flame}応用モードに挑戦</button></section>` : ''}
       <section class="card">
         <h2>${ICON.chart}苦手分析</h2>
         ${weakest ? `<p class="sub" style="margin:0 0 8px">いちばん苦手なのは「<b style="color:var(--tx)">${esc(weakest.t)}</b>」（正答率 ${weakest.a}%）</p>` : '<p class="sub" style="margin:0 0 8px">苦手な分野は見つからなかったよ。全問正解！</p>'}
@@ -1028,9 +1205,162 @@
         again() { startQuiz(s.u, false, { essay: !!s.es }); },
         und() { go('understand', { u: s.u, i: 0 }); },
         toWeak() { go('weakUnit', { u: s.u }); },
-        toStudy() { go('study'); }
+        toStudy() { go('study'); },
+        toAdv() { startQuiz(SG.advId(s.u), false); }
+      },
+      after() { if (p.xp && p.xp.after > p.xp.before && !p.luShown) { p.luShown = true; setTimeout(() => levelUpModal(p.xp.before, p.xp.after), 500); } }
+    };
+  }
+
+  // ================= profile =================
+  function profileScr(p) {
+    const li = lvInfo(S.lv.exp); const pr = S.prof; const pf = S.profile || {};
+    const w = li.max ? 1 : li.cur / li.need; const R0 = 92, C0 = +(2 * Math.PI * R0).toFixed(1);
+    const nr = nextReward(li.L);
+    const embs = (pr.emb || []).filter(id => EMB[id] && EMB[id].ok());
+    const owned = EMBLEMS.filter(e => e.ok()).length;
+    const rws = p.allRw ? REWARDS : REWARDS.filter(r => r.lv > li.L).slice(0, 6);
+    const body = `<div class="prof">
+      <div class="prof-top">
+        <div class="prof-av">
+          <svg class="prof-ring" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="${R0}" class="pr-track"/><circle cx="100" cy="100" r="${R0}" class="pr-val" stroke-dasharray="${C0}" stroke-dashoffset="${(C0 * (1 - w)).toFixed(1)}" transform="rotate(-90 100 100)"/></svg>
+          ${avatarHtml({ size: 148, cls: 'big', label: 'あなたのアイコン' })}
+          <button class="prof-edit" data-act="editAv" aria-label="アイコンを変える">${ICON.pen}</button>
+        </div>
+        <div class="prof-lv">Lv. <b>${li.L}</b></div>
+        <div class="prof-exp">${li.max ? 'MAX' : `${li.cur.toLocaleString()} / ${li.need.toLocaleString()}`}</div>
+        <button class="prof-pill name" data-act="editName" aria-label="名前を変える"><b>${esc(pf.name || '')}</b>${ICON.pen}</button>
+        <button class="prof-pill phrase" data-act="editPhrase" aria-label="ひとことを変える"><span>${esc(pr.phrase || 'ひとことをえらぶ')}</span>${ICON.pen}</button>
+        <button class="prof-rec" data-act="rec">${ICON.medal}戦績</button>
+      </div>
+      <section class="card prof-card">
+        <div class="row between"><h2 style="margin:0">エンブレム</h2><button class="btn sm" data-act="editEmb">${ICON.pen}えらぶ</button></div>
+        <div class="emb-row">${[0, 1, 2].map(k => { const e = EMB[embs[k]]; return e ? `<button class="emb-slot" data-act="editEmb">${embSvg(e, true)}<span>${esc(e.name)}</span></button>` : `<button class="emb-slot empty" data-act="editEmb" aria-label="エンブレムをえらぶ"><span class="plus">${ICON.plus}</span><span>なし</span></button>`; }).join('')}</div>
+        <p class="sub" style="margin:8px 0 0">手に入れたエンブレム ${owned} / ${EMBLEMS.length}</p>
+      </section>
+      <section class="card prof-card tight">
+        <div class="kv"><span>プレイヤーID</span><span class="row" style="gap:4px"><b class="pid">${playerId()}</b><button class="icon-btn" data-act="copyId" aria-label="プレイヤーIDをコピー">${ICON.copy}</button></span></div>
+        <div class="kv"><span>ログイン日数</span><b>${S.lv.days}日</b></div>
+        <div class="kv"><span>これまでの経験値</span><b>${S.lv.exp.toLocaleString()} EXP</b></div>
+      </section>
+      <section class="card prof-card">
+        <h2>${ICON.gift}レベルのごほうび</h2>
+        ${nr ? `<p class="sub" style="margin:-2px 0 8px">次は <b style="color:var(--tx)">Lv.${nr.lv}</b>（あと ${(expTo(nr.lv) - S.lv.exp).toLocaleString()} EXP）</p>` : ''}
+        <ul class="rw-list">${rws.map(r => rewardLi(r).replace('<li>', `<li class="${r.lv <= li.L ? 'got' : ''}">`)).join('')}</ul>
+        <button class="btn sm ghost block" style="margin-top:8px" data-act="allRw">${p.allRw ? 'これからのごほうびだけ表示' : `すべてのごほうびを見る（${REWARDS.length}）`}</button>
+      </section>
+      <section class="card prof-card">
+        <h2>経験値のもらい方</h2>
+        <div class="xp-rule"><b>ログイン</b><span>1〜15日目 +10　16〜99日目 +50　100日目から +60</span></div>
+        <div class="xp-rule"><b>スタディーズのランク</b><span>S +100　A +75　B +50　C +25　D・E +15</span></div>
+        <p class="sub" style="margin:6px 0 0">同じ単元をその日に2回目以降プレイしたときは、もらえる経験値が半分になるよ。</p>
+      </section>
+    </div>`;
+    return {
+      html: layout({ title: 'プロフィール', back: true, body }), docTitle: 'プロフィール',
+      h: {
+        editAv() { avatarEditor(); },
+        editName() { nameEditor(); },
+        editPhrase() { phraseEditor(); },
+        editEmb() { embEditor(); },
+        rec() { recordModal(); },
+        allRw() { cur.p.allRw = !p.allRw; render(); },
+        copyId() { const v = playerId().replace(/ /g, ''); const done = () => toast('プレイヤーIDをコピーしたよ'); try { navigator.clipboard.writeText(v).then(done, () => toast(v)); } catch (e) { toast(v); } }
       }
     };
+  }
+  const expTo = L => { let t = 0; for (let k = 1; k < L; k++) t += needOf(k); return t; };
+  // アイコン・リング・デコをえらぶ
+  function avatarEditor() {
+    const d = { icon: S.prof.icon, img: S.prof.img, ring: S.prof.ring, deco: S.prof.deco }; let tab = 'icon'; const L = myLv();
+    const it = (sel, lv, inner, k, v, label) => `<button type="button" class="ae-it${sel ? ' on' : ''}${lv > L ? ' lock' : ''}" data-ae="pick" data-k="${k}" data-v="${esc(v)}" aria-pressed="${sel}" aria-label="${esc(label)}${lv > L ? `（Lv.${lv}で解放）` : ''}">${inner}${lv > L ? `<span class="ae-lock">${ICON.lock}Lv.${lv}</span>` : ''}</button>`;
+    const grid = () => {
+      if (tab === 'icon') {
+        return `<div class="ae-h">ふわりん</div><div class="ae-grid">${ICON_FACES.map(([f, lv]) => it(d.icon === 'f:' + f, lv, avatarHtml({ icon: 'f:' + f, size: 52, ring: 'none', deco: 'none' }), 'icon', 'f:' + f, 'ふわりん')).join('')}</div>
+          <div class="ae-h">勉強しているふわりん</div><div class="ae-grid">${Object.entries(STUDY).map(([id, s]) => it(d.icon === 's:' + id, s.lv, avatarHtml({ icon: 's:' + id, size: 52, ring: 'none', deco: 'none' }), 'icon', 's:' + id, s.name)).join('')}</div>
+          <div class="ae-h">自分の画像</div><div class="ae-grid">${d.img ? it(d.icon === 'c', 1, avatarHtml({ icon: 'c', img: d.img, size: 52, ring: 'none', deco: 'none' }), 'icon', 'c', '自分の画像') : ''}<button type="button" class="ae-it up" data-ae="upload">${ICON.plus}<small>${d.img ? '画像を変える' : '画像をえらぶ'}</small></button></div>
+          <p class="sub" style="margin:6px 2px 0">画像は正方形に切りとって、この端末とクラウドのセーブデータに保存されるよ。</p>`;
+      }
+      if (tab === 'ring') return `<div class="ae-grid">${Object.entries(RINGS).map(([id, r]) => it(d.ring === id, r.lv, avatarHtml(Object.assign({}, d, { ring: id, deco: 'none', size: 52 })), 'ring', id, `リング：${r.name}`) + '').join('')}</div><p class="sub" style="margin:6px 2px 0">${Object.entries(RINGS).filter(([, r]) => r.lv > 1).map(([, r]) => `${r.name} Lv.${r.lv}`).join('・')}</p>`;
+      return `<div class="ae-grid">${Object.entries(DECOS).map(([id, x]) => it(d.deco === id, x.lv, id === 'none' ? `<span class="ae-none">なし</span>` : `<span class="rw-deco lg"><svg viewBox="0 0 24 24" aria-hidden="true">${DECO_SVG[id]}</svg></span>`, 'deco', id, `デコ：${x.name}`)).join('')}</div><p class="sub" style="margin:6px 2px 0">${Object.entries(DECOS).filter(([, x]) => x.lv > 1).map(([, x]) => `${x.name} Lv.${x.lv}`).join('・')}</p>`;
+    };
+    const draw = bg => {
+      bg.querySelector('.ae-prev').innerHTML = avatarHtml(Object.assign({}, d, { size: 104 }));
+      bg.querySelector('.ae-tabs').innerHTML = [['icon', 'アイコン'], ['ring', 'リング'], ['deco', 'デコ']].map(([v, l]) => `<button type="button" class="${tab === v ? 'on ac' : ''}" data-ae="tab" data-v="${v}" aria-pressed="${tab === v}">${l}</button>`).join('');
+      bg.querySelector('.ae-body').innerHTML = grid();
+    };
+    modal({
+      title: 'アイコンを変える', focus: false,
+      body: `<div class="ae"><div class="ae-prev"></div><div class="seg ae-tabs"></div><div class="ae-body"></div><input type="file" accept="image/*" class="ae-file" hidden></div>`,
+      buttons: [{ label: '保存', cls: 'primary', act: () => { Object.assign(S.prof, d); if (d.icon !== 'c' && !d.img) S.prof.img = ''; save(); beep('ok'); toast('アイコンを変えたよ'); render(); } }, { label: 'やめる' }],
+      onOpen(bg) {
+        draw(bg);
+        const file = bg.querySelector('.ae-file');
+        bg.addEventListener('click', e => {
+          const b = e.target.closest('[data-ae]'); if (!b) return;
+          if (b.dataset.ae === 'tab') { tab = b.dataset.v; draw(bg); return; }
+          if (b.dataset.ae === 'upload') { file.click(); return; }
+          if (b.dataset.ae === 'pick') {
+            const k = b.dataset.k, v = b.dataset.v;
+            const lv = k === 'icon' ? iconLv(v) : k === 'ring' ? RINGS[v].lv : DECOS[v].lv;
+            if (lv > L) { toast(`Lv.${lv} になると使えるよ`); return; }
+            d[k] = v; beep('tap'); draw(bg);
+          }
+        });
+        file.addEventListener('change', () => { const f = file.files && file.files[0]; file.value = ''; loadIcon(f, url => { d.img = url; d.icon = 'c'; draw(bg); }); });
+      }
+    });
+  }
+  // 自分の画像を正方形（192px）に切りとって小さくする
+  function loadIcon(f, cb) {
+    if (!f) return;
+    if (!/^image\//.test(f.type)) { toast('画像ファイルをえらんでね'); return; }
+    if (f.size > 20e6) { toast('画像が大きすぎるよ（20MBまで）'); return; }
+    const url = URL.createObjectURL(f); const im = new Image();
+    im.onload = () => {
+      const Z = 192; const c = document.createElement('canvas'); c.width = c.height = Z; const x = c.getContext('2d');
+      const m = Math.min(im.naturalWidth, im.naturalHeight);
+      x.fillStyle = '#fff'; x.fillRect(0, 0, Z, Z);
+      x.drawImage(im, (im.naturalWidth - m) / 2, (im.naturalHeight - m) / 2, m, m, 0, 0, Z, Z);
+      URL.revokeObjectURL(url);
+      let du = ''; try { du = c.toDataURL('image/jpeg', 0.84); } catch (e) { du = ''; }
+      if (!du || du.length < 100) { toast('画像を読みこめなかったよ'); return; }
+      cb(du);
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); toast('この画像は読みこめなかったよ'); };
+    im.src = url;
+  }
+  function nameEditor() {
+    modal({ title: '名前を変える', body: `<label class="field"><span>ニックネーム（12文字まで）</span><input class="input" name="nm" maxlength="12" value="${esc((S.profile || {}).name || '')}" autocomplete="off"></label><p class="err" role="alert"></p>`,
+      buttons: [{ label: '保存', cls: 'primary', act: bg => { const v = bg.querySelector('[name="nm"]').value.trim(); if (!v) { bg.querySelector('.err').textContent = 'ニックネームを入れてね'; return true; } S.profile.name = v.slice(0, 12); save(); toast('名前を変えたよ'); render(); } }, { label: 'やめる' }],
+      onOpen(bg) { bg.querySelector('[name="nm"]').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); bg.querySelector('[data-mb="0"]').click(); } }); } });
+  }
+  function phraseEditor() {
+    const L = myLv(); let sel = S.prof.phrase;
+    const list = () => PHRASES.map(([t, lv]) => `<button type="button" class="ph-op${sel === t ? ' on' : ''}${lv > L ? ' lock' : ''}" data-ph="${esc(t)}" data-lv="${lv}" aria-pressed="${sel === t}">${esc(t)}${lv > L ? `<small>${ICON.lock}Lv.${lv}</small>` : ''}</button>`).join('');
+    modal({ title: 'ひとことをえらぶ', focus: false, body: `<div class="ph-list">${list()}</div>`,
+      buttons: [{ label: '保存', cls: 'primary', act: () => { S.prof.phrase = sel; save(); toast('ひとことを変えたよ'); render(); } }, { label: 'やめる' }],
+      onOpen(bg) { bg.addEventListener('click', e => { const b = e.target.closest('[data-ph]'); if (!b) return; if (+b.dataset.lv > L) { toast(`Lv.${b.dataset.lv} になると使えるよ`); return; } sel = b.dataset.ph; beep('tap'); bg.querySelector('.ph-list').innerHTML = list(); }); } });
+  }
+  function embEditor() {
+    let sel = (S.prof.emb || []).filter(id => EMB[id] && EMB[id].ok());
+    const grid = () => EMBLEMS.map(e => { const ok = e.ok(); const k = sel.indexOf(e.id); return `<button type="button" class="emb-op${k >= 0 ? ' on' : ''}${ok ? '' : ' lock'}" data-em="${e.id}" aria-pressed="${k >= 0}">${embSvg(e, ok)}${k >= 0 ? `<i class="emb-n">${k + 1}</i>` : ''}<b>${esc(e.name)}</b><small>${esc(e.d)}</small></button>`; }).join('');
+    modal({ title: 'エンブレムをえらぶ（3つまで）', focus: false, body: `<div class="emb-grid">${grid()}</div>`,
+      buttons: [{ label: '保存', cls: 'primary', act: () => { S.prof.emb = sel.slice(0, 3); save(); toast('エンブレムを変えたよ'); render(); } }, { label: 'やめる' }],
+      onOpen(bg) { bg.addEventListener('click', e => { const b = e.target.closest('[data-em]'); if (!b) return; const em = EMB[b.dataset.em]; if (!em.ok()) { toast(`まだ手に入れていないよ：${em.d}`); return; } const k = sel.indexOf(em.id); if (k >= 0) sel.splice(k, 1); else { if (sel.length >= 3) { toast('3つまでえらべるよ'); return; } sel.push(em.id); } beep('tap'); bg.querySelector('.emb-grid').innerHTML = grid(); }); } });
+  }
+  function recordModal() {
+    const ss = S.study.sessions; const n = sum(ss.map(s => s.n || 0)), c = sum(ss.map(s => s.c || 0));
+    const cnt = r => ss.filter(s => s.rank === r).length;
+    const advU = Object.keys(S.lv.adv).length; const advP = ss.filter(s => s.adv).length;
+    const bySub = SG.SUBJECTS.map(sb => ({ sb, k: ss.filter(s => s.s === sb.id).length }));
+    const mx = Math.max(1, ...bySub.map(x => x.k));
+    const box = (v, l) => `<div class="rec-b"><b>${v}</b><span>${l}</span></div>`;
+    modal({ title: '戦績', focus: false,
+      body: `<div class="rec-grid">${box(ss.length, 'スタディーズ')}${box(c.toLocaleString(), '正解した問題')}${box(n ? pct(c, n) + '%' : '—', '正答率')}${box(SG.fmtDur(totalStudyMs()), '勉強時間（タイマー）')}${box(cnt('S'), 'Sランク')}${box(cnt('A'), 'Aランク')}${box(`${advU}<small>/${SG.UNITS.length}</small>`, '応用モード解放')}${box(advP, '応用モードのプレイ')}${box(S.lv.days + '日', 'ログイン日数')}</div>
+        <div class="sub" style="margin:12px 0 6px">教科ごとのプレイ回数</div>
+        ${bySub.map(x => `<div class="wa"><span class="nm">${x.sb.name}</span><div class="bar"><i style="width:${Math.max(2, x.k / mx * 100)}%;background:${subColor(x.sb.id)}"></i></div><span class="pc">${x.k}</span></div>`).join('')}`,
+      buttons: [{ label: 'とじる', cls: 'primary' }] });
   }
 
   // ================= charts =================
@@ -1108,7 +1438,7 @@
     const ss = S.study.sessions; if (!ss.length) return null;
     const days = uniq(ss.map(s => s.d)).sort().slice(-12);
     const series = SG.SUBJECTS.map(sb => {
-      const list = ss.filter(s => s.s === sb.id);
+      const list = ss.filter(s => s.s === sb.id && !s.adv);
       return { name: sb.name, color: subColor(sb.id), values: days.map(d => { const upto = list.filter(s => s.d <= d); return upto.length ? weakRate(upto, 5) : null; }) };
     }).filter(s => s.values.some(v => v !== null));
     return { labels: days.map(md), series, unit: '%', yMax: 100, title: '教科ごとの苦手率の推移' };
@@ -1304,7 +1634,8 @@
     const jl = (JUKU.find(g => g[0] === p.juku) || [0, '—'])[1];
     const body = `
       <section class="card">
-        <div class="row"><img src="${faceSrc('smile')}" alt="" width="56" height="56" style="width:56px;height:56px"><div class="grow"><b style="font-size:17px">${esc(p.name || '')}</b><div class="sub">中学${p.grade || '—'}年生・${gl}・${jl}</div></div><button class="btn sm" data-act="prof">${ICON.user}編集</button></div>
+        <div class="row">${avatarHtml({ size: 56 })}<div class="grow"><b style="font-size:17px">${esc(p.name || '')}</b><div class="sub">中学${p.grade || '—'}年生・${gl}・${jl}</div></div><button class="btn sm" data-act="prof">${ICON.user}編集</button></div>
+        <button class="list-btn prof-link" data-act="nav" data-to="profile"><span class="grow"><b>プロフィール</b><span class="sub">Lv.${myLv()}・アイコン・ひとこと・エンブレム</span></span>${ICON.chev}</button>
       </section>
       <div class="sec-title">アカウント</div>
       <section class="card tight">
@@ -1552,7 +1883,7 @@
   }
 
   // ================= boot =================
-  const SCREENS = { title: titleScr, login: loginScr, signup: signupScr, terms: termsScr, tutorial, home, study, understand, quiz: quizScreen, result, weak, weakUnit, timer, schedule, settings };
+  const SCREENS = { title: titleScr, login: loginScr, signup: signupScr, terms: termsScr, tutorial, home, study, understand, quiz: quizScreen, result, weak, weakUnit, timer, schedule, settings, profile: profileScr };
   // 「ログインしたままにする」のアカウント、またはこのタブでログイン中のアカウントに自動で入る
   (function autoLogin() {
     const id = ACC.keep || sesGet(); const a = id && accById(id);
@@ -1573,5 +1904,5 @@
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && window.top === window.self) {
     window.addEventListener('load', () => { try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) { /* ignore */ } });
   }
-  SG.app = { go, state: () => S, T, startQuiz };
+  SG.app = { go, state: () => S, T, startQuiz, checkLogin, qitem: () => (quiz ? quiz.items[quiz.i] : null), lvInfo };
 })(SG);

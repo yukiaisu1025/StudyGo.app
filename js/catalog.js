@@ -104,11 +104,20 @@
   ];
   const UNIT = {}; UNITS.forEach(u => { UNIT[u.id] = u; });
   const UNIT_NAMES = {}; UNITS.forEach(u => { UNIT_NAMES[u.id] = u.short || u.name; });
+  // 応用モード：各単元に「単元ID@adv」の60問をつくる（単元一覧には出さない）
+  const ADV_N = 60;
+  const advId = id => id + '@adv';
+  UNITS.forEach(u => {
+    const a = Object.assign({}, u, { id: advId(u.id), base: u.id, adv: true, n: ADV_N, und: false, essay: false, name: u.name + '（応用）' });
+    UNIT[a.id] = a; UNIT_NAMES[a.id] = (u.short || u.name) + '（応用）';
+  });
+  const baseOf = id => String(id).replace(/@adv$/, '');
   const SUBJ = {}; SUBJECTS.forEach(s => { SUBJ[s.id] = s; });
   const SO_FIELD = { 1: '地理', 2: '歴史', 3: '公民' };
   const gradeLabel = (u) => (u.grade === 0 ? '全学年' : u.grade === 9 ? ((u.sub === 'en' || u.sub === 'sc' || u.sub === 'so') ? '特別' : '入試') : u.sub === 'so' ? SO_FIELD[u.grade] : u.grade + '年');
 
   function genFor(u) {
+    if (u.adv) return SG.advBuild ? SG.advBuild(u.base) : null;
     if (u.sub === 'ja') return SG.kokuGen[u.id];
     if (u.sub === 'ma') return SG.mathGen[u.id];
     if (u.sub === 'sc') return SG.sciGen[u.id];
@@ -121,15 +130,16 @@
   // build the full, deterministic question bank of a unit
   function bank(id) {
     if (cache[id]) return cache[id];
-    const u = UNIT[id]; const g = genFor(u);
+    const u = UNIT[id]; const g = genFor(u); if (!g) { cache[id] = []; return cache[id]; }
     const base = SG.hashStr(id);
     const seen = new Set(); const out = [];
     for (let i = 0; i < u.n; i++) {
       let q = null;
-      for (let j = 0; j < 12; j++) {
+      for (let j = 0, J = u.adv ? 40 : 12; j < J; j++) {
         let c;
         try { c = g(i + j * 2520, SG.makeR(base + i * 7919 + j * 104729)); } catch (e) { c = null; }
         if (!c) continue;
+        if (u.adv) { c.adv = 1; if (!c.w && c.mode !== 'choice') c.mode = 'input'; }
         if (!q) q = c;
         if (!seen.has(keyOf(c))) { q = c; break; }
       }
@@ -147,5 +157,5 @@
     bank(m[1]); return ids[qid] || null;
   }
 
-  Object.assign(SG, { qKey: keyOf, SUBJECTS, SUBJ, UNITS, UNIT, UNIT_NAMES, gradeLabel, bank, byId });
+  Object.assign(SG, { qKey: keyOf, SUBJECTS, SUBJ, UNITS, UNIT, UNIT_NAMES, gradeLabel, bank, byId, advId, baseOf, ADV_N });
 })(SG);
