@@ -38,6 +38,7 @@
     spark: sv('<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/>'),
     gift: sv('<rect x="3" y="8" width="18" height="13" rx="2"/><path d="M3 12h18M12 8v13"/><path d="M12 8c-2-4-6-4-6-1.5S9 8 12 8zM12 8c2-4 6-4 6-1.5S15 8 12 8z"/>'),
     exam: sv('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="m8.5 15 2.5 2.5 4.5-5"/>'),
+    bat: sv('<rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2M6 10v4M9.5 10v4M13 10v4"/>'),
     alert: sv('<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>')
   };
 
@@ -51,7 +52,7 @@
     schedule: { slots: [] },
     lv: { exp: 0, days: 0, last: '', plays: {}, adv: {} },
     prof: { icon: 'f:normal', img: '', ring: 'none', deco: 'none', phrase: 'よろしくね！', emb: [] },
-    exam: { cur: null, res: [] }
+    exam: { cur: null, res: [], goal: null, introDone: false }
   });
   function fill(t, d) { Object.keys(d).forEach(k => { if (t[k] === undefined || t[k] === null && d[k] !== null) t[k] = d[k]; else if (d[k] && typeof d[k] === 'object' && !Array.isArray(d[k]) && typeof t[k] === 'object') fill(t[k], d[k]); }); return t; }
   let S = DEF();
@@ -615,7 +616,7 @@
   function back() { const prev = hist.pop(); if (!prev) { go('home'); return; } if (cur.name === 'quiz' && quiz && !quiz.done) { hist.push(prev); confirmQuit(() => { quiz = null; hist.pop(); cur = prev; render(); }); return; } cur = prev; render(); window.scrollTo(0, 0); }
 
   const NAV = [['home', 'ホーム', 'home'], ['study', '勉強', 'book'], ['timer', 'タイマー', 'timer'], ['schedule', 'スケジュール', 'cal'], ['weak', '苦手', 'chart']];
-  const tabOf = n => ({ understand: 'study', quiz: 'study', result: 'study', weakUnit: 'weak', profile: 'home', examWarn: 'exam', examRun: 'exam', examResult: 'exam' }[n] || n);
+  const tabOf = n => ({ understand: 'study', quiz: 'study', result: 'study', weakUnit: 'weak', profile: 'home', examIntro: 'exam', examWarn: 'exam', examRun: 'exam', examResult: 'exam' }[n] || n);
   // 「入試」タブは中学3年生だけに出す
   const navList = () => (isG3() ? NAV.slice(0, 2).concat([['exam', '入試', 'exam']], NAV.slice(2)) : NAV);
   function navHtml() {
@@ -1743,18 +1744,184 @@
   }
   const batSvg = lv => `<svg viewBox="0 0 28 16" aria-hidden="true"><rect x="1" y="1.5" width="23" height="13" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><rect x="25" y="5.5" width="2.5" height="5" rx="1" fill="currentColor"/>${lv === null ? '<path d="M12.5 4.5v4.5M12.5 11.2v.3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' : `<rect x="3.5" y="4" width="${Math.max(1.5, Math.round(18 * lv * 10) / 10)}" height="8" rx="1.5" fill="currentColor"/>`}</svg>`;
 
+  // ---------- 志望校と必要な点数 ----------
+  // どのテストも平均点（中心）55点を偏差値50とし、標準偏差15点（偏差値1 ＝ 1.5点）で計算する目安
+  const EX_MEAN = 55, EX_SD = 15, GOAL_MIN = 30, GOAL_MAX = 80;
+  const xNeed = g => Math.min(100, Math.max(0, Math.ceil(EX_MEAN + (g - 50) * EX_SD / 10 - 1e-9)));
+  const devOf = sc => Math.round((50 + (sc - EX_MEAN) * 10 / EX_SD) * 10) / 10;
+  const goalOf = () => (typeof S.exam.goal === 'number' ? S.exam.goal : null);
+  const needTalk = n => (n >= 90 ? 'かなりの高得点が必要…。毎日コツコツ、ミスゼロをめざそう…' : n >= 75 ? 'ミスを減らせば、きっととどくよ…！' : n >= 60 ? '平均より少し上をめざそう…。苦手をひとつずつ減らしていこう…' : '基本をしっかり固めれば大丈夫…！');
+  // 各テストの最新の結果（失格はのぞく）
+  const latestOf = id => { const rs = S.exam.res.filter(r => r.id === id && r.reason !== 'left'); return rs.length ? rs[rs.length - 1] : null; };
+
+  // ---------- 入試タブのショート（志望校の偏差値 → 必要な点数 → 注意点） ----------
+  let xi = null; // ショートの状態
+  let xiSeen = false; // アプリを開いてから、もう見たか
+  const XI_TIPS = [
+    { ic: 'timer', t: '時間は45分', d: '0になると、自動で提出', f: '時間配分も練習しよう…', face: 'fight', hue: 'var(--warn)' },
+    { ic: 'alert', t: 'アプリを出たら失格', d: 'ホーム画面や画面ロックもダメ', f: 'ほかのアプリの通知はオフにしよう…', face: 'panic', hue: 'var(--ng)' },
+    { ic: 'table', t: '必ず見直し', d: '見直し一覧から直せる', f: '最後の1分まで使おう…', face: 'smug', hue: 'var(--c-en)' },
+    { ic: 'bat', t: '充電は50%以上', d: '足りないと始められない', f: '前の日に充電しておこう…', face: 'wink', hue: 'var(--ok)' },
+    { ic: 'pen', t: '答え合わせは最後', d: '入力はアプリのキーボードで', f: '予測変換は出ないよ…', face: 'smile', hue: 'var(--c-ja)' }
+  ];
+  const XI_N = XI_TIPS.length + 3; // 偏差値・必要な点数・注意点・準備OK
+  function examIntroFinish() {
+    if (xi) { clearTimeout(xi.timer); if (xi.offKey) xi.offKey(); }
+    xi = null; xiSeen = true; S.exam.introDone = true; save(); beep('done'); go('exam');
+  }
+  function examIntro(p) {
+    if (!isG3()) return examScr();
+    if (!xi) xi = { step: Math.max(0, Math.min(XI_N - 1, (p && p.step) || 0)), goal: goalOf() || 50, timer: null, offKey: null };
+    clearTimeout(xi.timer); if (xi.offKey) { xi.offKey(); xi.offKey = null; }
+    const st = xi.step; const last = st === XI_N - 1; const auto = st > 0 && !last;
+    const need = xNeed(xi.goal);
+    const fw = (t, face, sm) => `<div class="sh-fuwa${sm ? ' sm' : ''}"><img src="${faceSrc(face)}" alt="ふわりん" width="150" height="150"><div class="bubble">${fmt(say(t))}</div></div>`;
+    let hue = 'var(--ac)', stage;
+    if (st === 0) {
+      stage = `<div class="sh-stage xi-in">
+          <div class="sh-ic">${ICON.school}</div>
+          <h2 class="sh-t xi-q">志望校の偏差値は？</h2>
+          <div class="xi-num"><button class="xi-pm" data-act="xiStep" data-v="-1" aria-label="1下げる">−</button><b data-x="goal">${xi.goal}</b><button class="xi-pm" data-act="xiStep" data-v="1" aria-label="1上げる">＋</button></div>
+          <input type="range" class="xi-range" min="${GOAL_MIN}" max="${GOAL_MAX}" step="1" value="${xi.goal}" data-in="xiGoal" aria-label="志望校の偏差値">
+          <div class="xi-scale" aria-hidden="true"><span>${GOAL_MIN}</span><span>50</span><span>${GOAL_MAX}</span></div>
+          ${fw('わからないときは、先生に聞いてみよう…', 'question', true)}
+        </div>`;
+    } else if (st === 1) {
+      hue = 'var(--c-ma)';
+      stage = `<div class="sh-stage">
+          <div class="sh-ic">${ICON.target}</div>
+          <p class="sh-d xi-lead">偏差値${xi.goal}の高校に必要な点数</p>
+          <div class="xi-big"><b>${need}</b><span>点</span></div>
+          <p class="sh-d">英語・数学・国語　どのテストも</p>
+          <p class="xi-note">平均55点 ＝ 偏差値50・偏差値1 ＝ 1.5点（目安）</p>
+          ${fw(needTalk(need), need >= 75 ? 'fight' : 'smile', true)}
+        </div>`;
+    } else if (!last) {
+      const f = XI_TIPS[st - 2]; hue = f.hue;
+      stage = `<div class="sh-stage">
+          <div class="sh-ic">${ICON[f.ic]}</div>
+          <p class="xi-tag">注意点 ${st - 1} / ${XI_TIPS.length}</p>
+          <h2 class="sh-t">${esc(f.t)}</h2>
+          <p class="sh-d">${esc(f.d)}</p>
+          ${fw(f.f, f.face)}
+        </div>`;
+    } else {
+      stage = `<div class="sh-stage">
+          <div class="sh-ic">${ICON.check}</div>
+          <h2 class="sh-t">準備OK！</h2>
+          <p class="sh-d">目標は　各教科 ${need}点</p>
+          ${fw('本番のつもりでいこう…！', 'sparkle')}
+        </div>`;
+    }
+    const bars = Array.from({ length: XI_N }, (_, k) => `<i class="${k < st || (k === st && !auto) ? 'done' : k === st ? 'cur' : ''}"><b style="animation-duration:${SHORT_MS}ms"></b></i>`).join('');
+    const foot = st === 0 ? `<button class="btn primary sh-go" data-act="xiNext">${ICON.check}これで決定</button>`
+      : `<button class="btn sh-nav" data-act="xiPrev" aria-label="前へ">${ICON.back}</button>${last ? `<button class="btn primary sh-go" data-act="xiDone">${ICON.pen}テストを選ぶ</button>` : `<button class="btn sh-go" data-act="xiNext">つぎへ${ICON.chev}</button>`}`;
+    const html = `<div class="shorts xi" style="--sh:${hue}" data-step="${st}">
+      <div class="sh-top"><div class="sh-bars" aria-hidden="true">${bars}</div><div class="sh-head"><span class="sh-count">入試 ${st + 1} / ${XI_N}</span>${last ? '' : '<button class="sh-skip" data-act="xiSkip">スキップ</button>'}</div></div>
+      ${stage}
+      <div class="sh-foot">${foot}</div>
+      ${auto ? '<p class="sh-help">タップで次へ・長押しで一時停止</p>' : ''}
+    </div>`;
+    const goStep = d => { if (!xi) return; xi.step = Math.max(0, Math.min(XI_N - 1, xi.step + d)); render(); };
+    const setGoal = v => {
+      xi.goal = Math.max(GOAL_MIN, Math.min(GOAL_MAX, Math.round(v)));
+      const n = app.querySelector('[data-x="goal"]'); if (n) n.textContent = xi.goal;
+      const r = app.querySelector('.xi-range'); if (r && +r.value !== xi.goal) r.value = xi.goal;
+    };
+    const h = {
+      xiGoal(el) { setGoal(+el.value); },
+      xiStep(b) { setGoal(xi.goal + +b.dataset.v); beep('tap'); },
+      xiNext() { if (st === 0) { S.exam.goal = xi.goal; save(); } beep('tap'); goStep(1); },
+      xiPrev() { goStep(-1); },
+      xiSkip() { examIntroFinish(); },
+      xiDone() { examIntroFinish(); }
+    };
+    return {
+      html, docTitle: '入試', h,
+      after() {
+        const el = app.querySelector('.shorts'); if (!el || st === 0) return;
+        const stage = el.querySelector('.sh-stage');
+        let remain = SHORT_MS, t0 = 0, down = 0, sx = 0, sy = 0;
+        const arm = () => { if (!auto) return; t0 = Date.now(); clearTimeout(xi.timer); xi.timer = setTimeout(() => { if (xi && cur.name === 'examIntro' && xi.step === st) goStep(1); }, remain); };
+        const pause = () => { clearTimeout(xi.timer); if (t0) remain = Math.max(300, remain - (Date.now() - t0)); t0 = 0; el.classList.add('paused'); };
+        const resume = () => { el.classList.remove('paused'); arm(); };
+        arm();
+        stage.addEventListener('pointerdown', e => { down = Date.now(); sx = e.clientX; sy = e.clientY; pause(); });
+        stage.addEventListener('pointerup', e => {
+          if (!down) return; const held = Date.now() - down; down = 0;
+          const dx = e.clientX - sx, dy = e.clientY - sy;
+          if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) { if (dx < 0) { if (!last) h.xiNext(); else resume(); } else h.xiPrev(); return; }
+          if (held < 280) { const r = el.getBoundingClientRect(); if (e.clientX - r.left < r.width * 0.3) h.xiPrev(); else if (!last) h.xiNext(); else resume(); return; }
+          resume();
+        });
+        stage.addEventListener('pointercancel', () => { down = 0; resume(); });
+        stage.addEventListener('contextmenu', e => e.preventDefault());
+        const onKey = e => { if (cur.name !== 'examIntro') { document.removeEventListener('keydown', onKey); return; } if (e.key === 'ArrowRight' && !last) { document.removeEventListener('keydown', onKey); h.xiNext(); } else if (e.key === 'ArrowLeft') { document.removeEventListener('keydown', onKey); h.xiPrev(); } };
+        document.addEventListener('keydown', onKey);
+        xi.offKey = () => document.removeEventListener('keydown', onKey);
+      }
+    };
+  }
+
+  // ---------- 分析（「苦手」タブの苦手率には入れない） ----------
+  function examAnalysis() {
+    const goal = goalOf(); const need = goal === null ? null : xNeed(goal);
+    const rows = EXAMS.map(ex => ({ ex, r: latestOf(ex.id), n: S.exam.res.filter(r => r.id === ex.id && r.reason !== 'left').length }));
+    const done = rows.filter(x => x.r);
+    if (!done.length) return '';
+    const sname = ex => (SG.SUBJ[ex.sub] ? SG.SUBJ[ex.sub].name : ex.short);
+    const subj = rows.map(({ ex, r, n }) => {
+      const best = n ? Math.max(...S.exam.res.filter(y => y.id === ex.id && y.reason !== 'left').map(y => y.sc)) : null;
+      const st = !r ? '<span class="xa-st">まだ受けていません</span>' : need === null ? `<span class="xa-st">偏差値 ${devOf(r.sc)}</span>` : r.sc >= need ? `<span class="tag ok">目標クリア</span>` : `<span class="tag warn">あと${need - r.sc}点</span>`;
+      return `<div class="xa-row">
+        <span class="xa-ic" style="background:${subColor(ex.sub)};color:${subInk(ex.sub)}">${SG.SUBJ[ex.sub] ? SG.SUBJ[ex.sub].short : '?'}</span>
+        <div class="xa-main">
+          <div class="xa-top"><b>${esc(sname(ex))}</b>${r ? `<span class="xa-sc">${r.sc}<small>点</small></span>` : ''}${st}</div>
+          <div class="xa-bar" role="img" aria-label="${esc(sname(ex))} ${r ? r.sc + '点' : '未受験'}${need === null ? '' : `、目標${need}点`}">${r ? `<i style="width:${Math.max(r.sc, 1)}%;background:${subColor(ex.sub)}"></i>` : ''}${need === null ? '' : `<em style="left:${need}%"></em>`}</div>
+          ${r ? `<small class="xa-sub">偏差値 ${devOf(r.sc)}・ベスト ${best}点・${n}回</small>` : ''}
+        </div>
+      </div>`;
+    }).join('');
+    const avg = Math.round(sum(done.map(x => x.r.sc)) / done.length * 10) / 10;
+    const allLine = `<div class="xa-all"><span>受けた教科（${done.length}教科）の平均</span><b>${avg}<small>点</small></b><span class="xa-dev">偏差値 ${devOf(avg)}</span>${need === null ? '' : avg >= need ? '<span class="tag ok">目標クリア</span>' : `<span class="tag warn">あと${Math.round((need - avg) * 10) / 10}点</span>`}</div>`;
+    // 大問ごとの得点率
+    const parts = [];
+    done.forEach(({ ex, r }) => { const items = exItems(ex); ex.parts.forEach((pp, pi) => { const mx = sum(items.filter(y => y.pi === pi).map(y => exMax(y.it))); const v = (r.per || [])[pi] || 0; parts.push({ ex, pp, v, mx, rate: pct(v, mx) }); }); });
+    const weak = parts.filter(x => x.rate < 70).sort((a, b) => a.rate - b.rate || b.mx - a.mx).slice(0, 5);
+    const strong = parts.slice().sort((a, b) => b.rate - a.rate || b.mx - a.mx)[0];
+    const pRow = x => `<div class="xa-p"><span class="sdot" style="background:${subColor(x.ex.sub)}"></span><span class="xa-pl"><b>${esc(sname(x.ex))}　大問${x.pp.no}</b><small>${esc(x.pp.title)}・${x.v} / ${x.mx}点</small></span><div class="bar"><i style="width:${Math.max(x.rate, 1)}%;background:${x.rate < 40 ? 'var(--ng)' : x.rate < 60 ? 'var(--warn)' : 'var(--ac)'}"></i></div><span class="xa-pv">${x.rate}<small>%</small></span></div>`;
+    const talk = weak.length ? `いちばんの苦手は「${sname(weak[0].ex)} 大問${weak[0].pp.no}・${weak[0].pp.title}」…。解説を読んで、もう一度挑戦しよう…` : 'どの大問も7割以上とれているよ…すごい…！';
+    return `<div class="sec-title">${ICON.chart}分析</div>
+      <section class="card xana">${need === null ? '' : '<p class="xa-leg"><em></em>縦の線 ＝ 志望校の目標点</p>'}${subj}${allLine}</section>
+      <div class="sec-title">苦手な大問</div>
+      ${fuwa(talk, weak.length ? 'question' : 'sparkle', 'sm')}
+      <section class="card tight">${weak.length ? weak.map(pRow).join('') : '<p class="sub" style="margin:4px 0">得点率70%未満の大問はありません。</p>'}${strong && strong.rate >= 70 ? `<div class="xa-good">いちばん得意：<b>${esc(sname(strong.ex))}　大問${strong.pp.no}（${esc(strong.pp.title)}）${strong.rate}%</b></div>` : ''}</section>
+      <p class="sub xa-note">※各教科の最新の結果（失格をのぞく）から出しています。偏差値は、平均55点を偏差値50とした目安です。この分析は「苦手」タブの苦手率には入りません。</p>`;
+  }
+
   // ---------- 入試タブ ----------
   function examScr() {
     if (!isG3()) return { html: layout({ title: '入試', body: `${fuwa('入試問題は、中学3年生になったら使えるよ…', 'question')}<div class="empty">学年は「設定」のプロフィールで変えられます。</div>` }), docTitle: '入試' };
+    // はじめて入ったとき・アプリを開いて最初に入ったときは、ショートから
+    if (!xiSeen || !S.exam.introDone) { xi = null; cur = { name: 'examIntro', p: {} }; return examIntro(cur.p); }
     const res = S.exam.res;
+    const goal = goalOf(); const need = goal === null ? null : xNeed(goal);
+    const goalCard = `<section class="card xgoal">
+        <div class="xg-top"><span class="xg-ic">${ICON.school}</span><div class="grow"><small>志望校の偏差値</small><b>${goal === null ? '未設定' : goal}</b></div><button class="btn sm" data-act="xiGoal">${goal === null ? '設定する' : '変える'}</button></div>
+        ${need === null ? '<p class="sub xg-none">偏差値を入れると、このテストで必要な点数がわかるよ</p>' : `<div class="xg-need"><span>必要な点数（目安）</span><b><small>各教科</small>${need}<small>点</small></b></div><p class="xg-foot">平均55点 ＝ 偏差値50・偏差値1 ＝ 1.5点で計算</p>`}
+        <button class="btn ghost block sm xg-tips" data-act="xiTips">${ICON.alert}テストの注意点をショートで見る</button>
+      </section>`;
     const body = `${fuwa('本番と同じように、45分で解いてみよう…。とちゅうでアプリから出ると失格になるから気をつけてね…', 'fight')}
+      ${goalCard}
+      ${examAnalysis()}
+      <div class="sec-title">${ICON.exam}テスト</div>
       ${EXAMS.map(ex => {
         const rs = res.filter(r => r.id === ex.id); const ok = rs.filter(r => r.reason !== 'left');
         const best = ok.length ? Math.max(...ok.map(r => r.sc)) : null; const last = rs[rs.length - 1];
         return `<article class="card xcard">
-          <div class="xc-top"><span class="unit-ico" style="background:${subColor(ex.sub)};color:${subInk(ex.sub)}">${SG.SUBJ[ex.sub] ? SG.SUBJ[ex.sub].short : '英'}</span><div class="grow"><h2 class="xc-t">【${esc(ex.title)}】</h2><div class="meta"><span class="tag">中3</span><span class="tag">${ex.min}分</span><span class="tag">${ex.total}点満点</span><span class="tag">大問${ex.parts.length}</span><span class="tag">${exItems(ex).length}問</span></div></div></div>
+          <div class="xc-top"><span class="unit-ico" style="background:${subColor(ex.sub)};color:${subInk(ex.sub)}">${SG.SUBJ[ex.sub] ? SG.SUBJ[ex.sub].short : '英'}</span><div class="grow"><h2 class="xc-t">【${esc(ex.title)}】</h2><div class="meta"><span class="tag">中3</span><span class="tag">${ex.min}分</span><span class="tag">${ex.total}点満点</span><span class="tag">大問${ex.parts.length}</span><span class="tag">${exItems(ex).length}問</span>${rs.length ? `<span class="tag ac">${rs.length}回受けた</span>` : ''}</div></div></div>
           <ol class="xc-parts">${ex.parts.map(p => `<li><b>大問${p.no}</b><span>${esc(p.title)}</span></li>`).join('')}</ol>
-          <div class="xc-stats"><div><b>${best === null ? '—' : best}</b><small>ベスト</small></div><div><b>${last ? last.sc : '—'}</b><small>前回</small></div><div><b>${rs.length}</b><small>受けた回数</small></div></div>
+          <div class="xc-stats"><div><b>${best === null ? '—' : best}</b><small>ベスト</small></div><div><b>${last ? last.sc : '—'}</b><small>前回</small></div><div class="xc-goal"><b>${need === null ? '—' : need}</b><small>目標</small></div></div>
           <button class="btn primary block" data-act="take" data-id="${ex.id}">${ICON.pen}テストを受ける</button>
         </article>`;
       }).join('')}
@@ -1763,7 +1930,9 @@
       html: layout({ title: '入試', body }), docTitle: '入試',
       h: {
         take(b) { xw = { id: b.dataset.id, bat: null, conf: false }; go('examWarn'); },
-        res(b) { xr.open = false; go('examResult', { rid: b.dataset.r }); }
+        res(b) { xr.open = false; go('examResult', { rid: b.dataset.r }); },
+        xiGoal() { xi = null; go('examIntro', { step: 0 }); },
+        xiTips() { xi = null; go('examIntro', { step: 2 }); }
       }
     };
   }
@@ -2015,6 +2184,7 @@
         <div class="sub">【${esc(ex.title)}】</div>
         <div class="xres-sc"><b>${r.sc}</b><span>/ ${ex.total}点</span></div>
         <div class="meta" style="justify-content:center"><span class="tag ${dq ? 'ng' : r.reason === 'time' ? 'warn' : 'ok'}">${dq ? 'アプリから出たため終了' : r.reason === 'time' ? '時間切れで終了' : '提出して終了'}</span><span class="tag">解答時間 ${exDur(r.used)}</span><span class="tag">回答 ${r.done} / ${items.length}問</span></div>
+        ${dq ? '' : `<div class="xres-goal"><span>偏差値の目安 <b>${devOf(r.sc)}</b></span>${goalOf() === null ? '' : r.sc >= xNeed(goalOf()) ? `<span class="tag ok">志望校の目標 ${xNeed(goalOf())}点 クリア！</span>` : `<span class="tag warn">志望校の目標 ${xNeed(goalOf())}点まで あと${xNeed(goalOf()) - r.sc}点</span>`}</div>`}
       </section>
       ${fuwa(msg, face)}
       <div class="sec-title">大問別の得点</div>
@@ -2290,7 +2460,7 @@
   }
 
   // ================= boot =================
-  const SCREENS = { title: titleScr, login: loginScr, signup: signupScr, terms: termsScr, tutorial, home, study, understand, quiz: quizScreen, result, weak, weakUnit, timer, schedule, settings, profile: profileScr, exam: examScr, examWarn, examRun, examResult };
+  const SCREENS = { title: titleScr, login: loginScr, signup: signupScr, terms: termsScr, tutorial, home, study, understand, quiz: quizScreen, result, weak, weakUnit, timer, schedule, settings, profile: profileScr, exam: examScr, examIntro, examWarn, examRun, examResult };
   // 「ログインしたままにする」のアカウント、またはこのタブでログイン中のアカウントに自動で入る
   (function autoLogin() {
     const id = ACC.keep || sesGet(); const a = id && accById(id);
