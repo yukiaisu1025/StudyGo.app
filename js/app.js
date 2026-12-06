@@ -36,7 +36,9 @@
     copy: sv('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>'),
     medal: sv('<circle cx="12" cy="15" r="6"/><path d="m8 3 2.5 6M16 3l-2.5 6"/><path d="M12 12.5v5"/>'),
     spark: sv('<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/>'),
-    gift: sv('<rect x="3" y="8" width="18" height="13" rx="2"/><path d="M3 12h18M12 8v13"/><path d="M12 8c-2-4-6-4-6-1.5S9 8 12 8zM12 8c2-4 6-4 6-1.5S15 8 12 8z"/>')
+    gift: sv('<rect x="3" y="8" width="18" height="13" rx="2"/><path d="M3 12h18M12 8v13"/><path d="M12 8c-2-4-6-4-6-1.5S9 8 12 8zM12 8c2-4 6-4 6-1.5S15 8 12 8z"/>'),
+    exam: sv('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="m8.5 15 2.5 2.5 4.5-5"/>'),
+    alert: sv('<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>')
   };
 
   // ================= state =================
@@ -48,7 +50,8 @@
     timer: { log: {}, active: null, target: 60, loc: 'home', sessions: [] },
     schedule: { slots: [] },
     lv: { exp: 0, days: 0, last: '', plays: {}, adv: {} },
-    prof: { icon: 'f:normal', img: '', ring: 'none', deco: 'none', phrase: 'よろしくね！', emb: [] }
+    prof: { icon: 'f:normal', img: '', ring: 'none', deco: 'none', phrase: 'よろしくね！', emb: [] },
+    exam: { cur: null, res: [] }
   });
   function fill(t, d) { Object.keys(d).forEach(k => { if (t[k] === undefined || t[k] === null && d[k] !== null) t[k] = d[k]; else if (d[k] && typeof d[k] === 'object' && !Array.isArray(d[k]) && typeof t[k] === 'object') fill(t[k], d[k]); }); return t; }
   let S = DEF();
@@ -108,9 +111,10 @@
     if (!me || !validState(o)) return false;
     const newer = (o._saved || 0) > (S._saved || 0);
     if (!newer && !(!S.profile && o.profile)) return false;
-    const localActive = S.timer && S.timer.active;
+    const localActive = S.timer && S.timer.active; const localExam = S.exam && S.exam.cur;
     S = fill(o, DEF()); migrateLv();
     if (!S.timer.active && localActive) S.timer.active = localActive;
+    S.exam.cur = localExam || null; // テスト中のデータはこの端末のものを使う
     SG.store.save(S);
     if (cur.name === 'tutorial' && S.tutorialDone && S.profile) { tut = null; hist = []; cur = { name: 'home', p: {} }; }
     if (cur.name !== 'quiz') render();
@@ -240,6 +244,8 @@
     S = fill(SG.store.load() || {}, DEF());
     if (S.profile && !S.ui.grade) S.ui.grade = S.profile.grade;
     migrateLv();
+    // 入試テストのとちゅうでアプリが閉じられていたら、そこで終了（失格）にする
+    if (S.exam.cur) exRecord('left');
     acc.last = Date.now();
     if (keep) ACC.keep = acc.id; else if (ACC.keep === acc.id) ACC.keep = null;
     regSave(); sesSet(acc.id);
@@ -266,7 +272,12 @@
     auth = authInit(); cur = { name: 'title', p: {} }; render(); window.scrollTo(0, 0);
   }
   // タイトル画面などから勉強画面へ
-  function goIn() { hist = []; cur = { name: S.tutorialDone && S.profile ? 'home' : 'tutorial', p: {} }; render(); window.scrollTo(0, 0); checkLogin(); }
+  function goIn() {
+    hist = []; cur = { name: S.tutorialDone && S.profile ? 'home' : 'tutorial', p: {} }; render(); window.scrollTo(0, 0);
+    const nr = S.exam.res.slice().reverse().find(r => r.nb);
+    if (nr) { const rid = nr.rid; S.exam.res.forEach(r => { delete r.nb; }); save(); modal({ title: '入試テストは終了しました', body: fuwa('前回はテストのとちゅうでアプリが閉じられたから、そこで試験は終わり（失格）になったよ…。結果は「入試」タブで見られるよ…', 'sad', 'sm'), buttons: [{ label: '結果を見る', act: () => { go('examResult', { rid }); } }, { label: 'OK', cls: 'primary', act: () => { checkLogin(); } }], dismiss: false }); return; }
+    checkLogin();
+  }
   function saveStatus() {
     const st = SG.store.status;
     const rows = [
@@ -518,8 +529,12 @@
     } else { T.resume(); toast('おかえり！タイマーを再開したよ'); }
     render();
   }
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { onHide(); flushAll(); } else onShow(); });
-  window.addEventListener('pagehide', () => { onHide(); flushAll(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { exLeave(); onHide(); flushAll(); return; }
+    if (me && cur.name === 'examResult') { const r = S.exam.res.find(y => y.rid === cur.p.rid); if (r && r.nb) { delete r.nb; save(); } }
+    onShow();
+  });
+  window.addEventListener('pagehide', () => { exLeave(); onHide(); flushAll(); });
   window.addEventListener('beforeunload', () => { flushAll(); });
   window.addEventListener('focus', () => { if (!document.hidden) onShow(); });
   // 前回アプリが閉じられたときに計測中だった場合（最後の記録時刻で一時停止あつかい）
@@ -550,7 +565,7 @@
   }
   // ログインボーナス（ログインした日数で経験値がもらえる）
   function checkLogin() {
-    if (!me || !S.profile || !S.tutorialDone) return;
+    if (!me || !S.profile || !S.tutorialDone || examOn()) return;
     const d = today(); if (S.lv.last === d) return;
     S.lv.last = d; S.lv.days = (S.lv.days || 0) + 1;
     const xp = loginXp(S.lv.days); const before = myLv(); S.lv.exp += xp; const after = myLv();
@@ -586,9 +601,10 @@
   // ================= router =================
   let cur = { name: 'title', p: {} }; let hist = [];
   const OPEN = ['title', 'login', 'signup', 'terms']; // ログインしていなくても開ける画面
-  const TABS = ['home', 'study', 'timer', 'schedule', 'weak'];
+  const TABS = ['home', 'study', 'exam', 'timer', 'schedule', 'weak'];
   function go(name, p, opt) {
     opt = opt || {};
+    if (examOn() && cur.name === 'examRun' && name !== 'examResult' && !opt.force) return; // テスト中はほかの画面に移れない
     if (quiz && !quiz.done && cur.name === 'quiz' && name !== 'quiz' && name !== 'result' && !opt.force) { confirmQuit(() => go(name, p, Object.assign({}, opt, { force: true }))); return; }
     if (name !== 'quiz' && cur.name === 'quiz' && quiz && !quiz.done) quiz = null;
     if (TABS.includes(name) && !opt.keep) hist = [];
@@ -599,10 +615,12 @@
   function back() { const prev = hist.pop(); if (!prev) { go('home'); return; } if (cur.name === 'quiz' && quiz && !quiz.done) { hist.push(prev); confirmQuit(() => { quiz = null; hist.pop(); cur = prev; render(); }); return; } cur = prev; render(); window.scrollTo(0, 0); }
 
   const NAV = [['home', 'ホーム', 'home'], ['study', '勉強', 'book'], ['timer', 'タイマー', 'timer'], ['schedule', 'スケジュール', 'cal'], ['weak', '苦手', 'chart']];
-  const tabOf = n => ({ understand: 'study', quiz: 'study', result: 'study', weakUnit: 'weak', profile: 'home' }[n] || n);
+  const tabOf = n => ({ understand: 'study', quiz: 'study', result: 'study', weakUnit: 'weak', profile: 'home', examWarn: 'exam', examRun: 'exam', examResult: 'exam' }[n] || n);
+  // 「入試」タブは中学3年生だけに出す
+  const navList = () => (isG3() ? NAV.slice(0, 2).concat([['exam', '入試', 'exam']], NAV.slice(2)) : NAV);
   function navHtml() {
-    const t = tabOf(cur.name);
-    return `<nav class="nav" aria-label="メインメニュー">${NAV.map(([id, l, ic]) => `<button data-act="nav" data-to="${id}" class="${t === id ? 'on' : ''}" aria-label="${l}"${t === id ? ' aria-current="page"' : ''}>${ICON[ic]}<span>${l}</span>${id === 'timer' && T.a ? '<i class="dot"></i>' : ''}</button>`).join('')}</nav>`;
+    const t = tabOf(cur.name); const L = navList();
+    return `<nav class="nav" aria-label="メインメニュー" style="grid-template-columns:repeat(${L.length},1fr)">${L.map(([id, l, ic]) => `<button data-act="nav" data-to="${id}" class="${t === id ? 'on' : ''}" aria-label="${l}"${t === id ? ' aria-current="page"' : ''}>${ICON[ic]}<span>${l}</span>${id === 'timer' && T.a ? '<i class="dot"></i>' : ''}</button>`).join('')}</nav>`;
   }
   function pillHtml() {
     const a = T.a; if (!a || cur.name === 'timer' || cur.name === 'home') return '';
@@ -620,6 +638,7 @@
     applyTheme();
     if (!me) { if (!OPEN.includes(cur.name)) cur = { name: 'title', p: {} }; }
     else if ((!S.tutorialDone || !S.profile) && cur.name !== 'tutorial' && cur.name !== 'title' && cur.name !== 'terms') cur = { name: 'tutorial', p: {} };
+    else if (examOn() && cur.name !== 'examRun') cur = { name: 'examRun', p: {} };
     const scr = SCREENS[cur.name] || SCREENS.home;
     H = {};
     Object.keys(CH).forEach(k => { delete CH[k]; });
@@ -1627,6 +1646,320 @@
     });
   }
 
+  // ================= 入試対策テスト（中3だけ） =================
+  // 決まった問題を大問の順に出す。45分・とちゅうの正誤は見せない・アプリから出たら終了（失格）
+  const EXAMS = SG.EXAMS || [];
+  const XK = SG.EXAM_KANA || ['ア', 'イ', 'ウ', 'エ', 'オ', 'カ', 'キ'];
+  const BAT_MIN = 0.5;
+  const XREASON = { submit: '提出', time: '時間切れ', left: '失格' };
+  const examById = id => EXAMS.find(e => e.id === id) || null;
+  const isG3 = () => !!(S.profile && +S.profile.grade === 3);
+  const examOn = () => !!(S.exam && S.exam.cur);
+  const p2 = n => String(n).padStart(2, '0');
+  const exClock = ms => { const t = Math.max(0, Math.ceil(ms / 1000)); return p2(Math.floor(t / 60)) + ':' + p2(t % 60); };
+  const exDur = ms => { const t = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(t / 60)}分${p2(t % 60)}秒`; };
+  const exWhen = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${p2(d.getHours())}:${p2(d.getMinutes())}`; };
+  function exItems(ex) { const out = []; ex.parts.forEach((p, pi) => p.items.forEach((it, ii) => out.push({ p, pi, it, ii, key: pi + '-' + ii }))); return out; }
+  const exUnits = it => (it.t === 'slots' ? it.sl.length : it.t === 'text' ? it.bl.length : it.t === 'multi' ? it.n : 1);
+  const exMax = it => (it.full ? it.pt : it.pt * exUnits(it));
+  function exGrade(it, a) {
+    const N = SG.examNorm; let ok;
+    if (it.t === 'choice') ok = [a === it.a];
+    else if (it.t === 'slots') ok = it.sl.map((s, k) => !!a && a[k] === it.a[k]);
+    else if (it.t === 'text') ok = it.bl.map((b, k) => { const w = N.word((a || [])[k]); return !!w && b.acc.includes(w); });
+    else if (it.t === 'multi') { const sel = (a || []).slice(0, it.n); ok = Array.from({ length: it.n }, (_, k) => k < sel.length && it.a.includes(sel[k])); }
+    else { const s = N.sent(a || ''); ok = [!!s && !!it.ok(s)]; }
+    const all = ok.every(Boolean);
+    return { sc: it.full ? (all ? it.pt : 0) : ok.filter(Boolean).length * it.pt, max: exMax(it), ok, all };
+  }
+  // 0：未回答　1：とちゅう　2：回答ずみ
+  function exState(it, a) {
+    if (it.t === 'choice') return a === undefined || a === null ? 0 : 2;
+    if (it.t === 'sent') return String(a || '').trim() ? 2 : 0;
+    if (it.t === 'multi') { const n = (a || []).length; return n === 0 ? 0 : n >= it.n ? 2 : 1; }
+    const arr = a || []; const n = exUnits(it);
+    let f = 0; for (let k = 0; k < n; k++) if (it.t === 'slots' ? arr[k] !== undefined && arr[k] !== null : String(arr[k] || '').trim()) f++;
+    return f === 0 ? 0 : f >= n ? 2 : 1;
+  }
+  let xu = null; // テスト中の画面の状態（キーボードなど）
+  let xw = null; // 「テストを受ける前に」の状態
+  const xr = { open: false };
+  let exSaveT = null;
+  const exSaveSoon = () => { clearTimeout(exSaveT); exSaveT = setTimeout(() => { if (examOn()) save(); }, 700); };
+  const xuNew = () => ({ kb: null, shift: false, num: false, list: false, pas: true, pasTop: null, focus: false });
+
+  function exStart(id) {
+    const ex = examById(id); if (!ex || !me) return;
+    const now = Date.now();
+    S.exam.cur = { id, start: now, end: now + ex.min * 60000, i: 0, ans: {} };
+    save(); SG.store.flush();
+    xu = xuNew(); xw = null; xr.open = false;
+    hist = []; cur = { name: 'examRun', p: {} }; render(); window.scrollTo(0, 0);
+    beep('start');
+  }
+  // 採点して記録だけする（画面は変えない）
+  function exRecord(reason) {
+    const c = S.exam && S.exam.cur; if (!c) return null;
+    clearTimeout(exSaveT);
+    S.exam.cur = null; xu = null;
+    const ex = examById(c.id); if (!ex) { save(); return null; }
+    const per = ex.parts.map(() => 0); let sc = 0, done = 0;
+    exItems(ex).forEach(x => { const a = c.ans[x.key]; const g = exGrade(x.it, a); per[x.pi] += g.sc; sc += g.sc; if (exState(x.it, a) === 2) done++; });
+    const e = Math.min(Date.now(), c.end);
+    const r = { rid: newId(), id: c.id, t: c.start, e, used: Math.max(0, e - c.start), sc, per, reason, ans: c.ans, done };
+    if (reason === 'left') r.nb = 1; // 次に開いたときにお知らせする（結果画面を見たら消す）
+    S.exam.res.push(r);
+    if (S.exam.res.length > 30) S.exam.res = S.exam.res.slice(-30);
+    save();
+    return r;
+  }
+  function exFinish(reason) {
+    if (!examOn()) return;
+    const r = exRecord(reason);
+    document.querySelectorAll('.modal-bg').forEach(m => m.remove());
+    xr.open = false; hist = [];
+    cur = r ? { name: 'examResult', p: { rid: r.rid } } : { name: 'exam', p: {} };
+    render(); window.scrollTo(0, 0);
+    if (reason !== 'left') beep('done');
+  }
+  // アプリから出た（ほかのアプリ・ホーム画面・画面ロック・タブの切りかえなど）
+  function exLeave() { if (me && examOn()) { exFinish('left'); SG.store.flush(); } }
+  setInterval(() => {
+    if (!me || !examOn()) return;
+    const left = S.exam.cur.end - Date.now();
+    if (left <= 0) { exFinish('time'); return; }
+    document.querySelectorAll('[data-x="left"]').forEach(n => { n.textContent = exClock(left); });
+    const ck = document.querySelector('.xclock'); if (ck) ck.classList.toggle('low', left < 5 * 60000);
+  }, 500);
+
+  // 充電の確認（Battery Status API が使えない端末では、自分で確認してもらう）
+  function readBattery() {
+    try { if (navigator.getBattery) return navigator.getBattery().then(b => ({ api: true, level: b.level, charging: b.charging })).catch(() => ({ api: false })); } catch (e) { /* ignore */ }
+    return Promise.resolve({ api: false });
+  }
+  const batSvg = lv => `<svg viewBox="0 0 28 16" aria-hidden="true"><rect x="1" y="1.5" width="23" height="13" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><rect x="25" y="5.5" width="2.5" height="5" rx="1" fill="currentColor"/>${lv === null ? '<path d="M12.5 4.5v4.5M12.5 11.2v.3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' : `<rect x="3.5" y="4" width="${Math.max(1.5, Math.round(18 * lv * 10) / 10)}" height="8" rx="1.5" fill="currentColor"/>`}</svg>`;
+
+  // ---------- 入試タブ ----------
+  function examScr() {
+    if (!isG3()) return { html: layout({ title: '入試', body: `${fuwa('入試問題は、中学3年生になったら使えるよ…', 'question')}<div class="empty">学年は「設定」のプロフィールで変えられます。</div>` }), docTitle: '入試' };
+    const res = S.exam.res;
+    const body = `${fuwa('本番と同じように、45分で解いてみよう…。とちゅうでアプリから出ると失格になるから気をつけてね…', 'fight')}
+      ${EXAMS.map(ex => {
+        const rs = res.filter(r => r.id === ex.id); const ok = rs.filter(r => r.reason !== 'left');
+        const best = ok.length ? Math.max(...ok.map(r => r.sc)) : null; const last = rs[rs.length - 1];
+        return `<article class="card xcard">
+          <div class="xc-top"><span class="unit-ico" style="background:${subColor(ex.sub)};color:${subInk(ex.sub)}">${SG.SUBJ[ex.sub] ? SG.SUBJ[ex.sub].short : '英'}</span><div class="grow"><h2 class="xc-t">【${esc(ex.title)}】</h2><div class="meta"><span class="tag">中3</span><span class="tag">${ex.min}分</span><span class="tag">${ex.total}点満点</span><span class="tag">大問${ex.parts.length}</span><span class="tag">${exItems(ex).length}問</span></div></div></div>
+          <ol class="xc-parts">${ex.parts.map(p => `<li><b>大問${p.no}</b><span>${esc(p.title)}</span></li>`).join('')}</ol>
+          <div class="xc-stats"><div><b>${best === null ? '—' : best}</b><small>ベスト</small></div><div><b>${last ? last.sc : '—'}</b><small>前回</small></div><div><b>${rs.length}</b><small>受けた回数</small></div></div>
+          <button class="btn primary block" data-act="take" data-id="${ex.id}">${ICON.pen}テストを受ける</button>
+        </article>`;
+      }).join('')}
+      ${res.length ? `<div class="sec-title">これまでの結果</div><section class="card tight">${res.slice().reverse().slice(0, 10).map(r => { const ex = examById(r.id); return `<button class="kv xrow" data-act="res" data-r="${r.rid}"><span class="grow"><b>${ex ? esc(ex.short || ex.title) : 'テスト'}</b><small>${exWhen(r.t)}・${exDur(r.used)}</small></span><span class="tag ${r.reason === 'left' ? 'ng' : r.reason === 'time' ? 'warn' : 'ok'}">${XREASON[r.reason] || ''}</span><b class="xrow-sc">${r.sc}<small>点</small></b></button>`; }).join('')}</section>` : ''}`;
+    return {
+      html: layout({ title: '入試', body }), docTitle: '入試',
+      h: {
+        take(b) { xw = { id: b.dataset.id, bat: null, conf: false }; go('examWarn'); },
+        res(b) { xr.open = false; go('examResult', { rid: b.dataset.r }); }
+      }
+    };
+  }
+
+  // ---------- テストを受ける前に（警告） ----------
+  function examWarn() {
+    if (!xw) xw = { id: EXAMS[0] ? EXAMS[0].id : '', bat: null, conf: false };
+    const ex = examById(xw.id); if (!ex || !isG3()) return examScr();
+    const b = xw.bat;
+    const batOk = !!b && (b.api ? b.level >= BAT_MIN : xw.conf);
+    let bat;
+    if (!b) bat = `<div class="xbat"><span class="xbat-ic">${batSvg(null)}</span><span class="grow"><b>充電を確認しています…</b></span></div>`;
+    else if (b.api) bat = `<div class="xbat ${batOk ? 'ok' : 'ng'}"><span class="xbat-ic">${batSvg(b.level)}</span><span class="grow"><b>端末の充電：${Math.round(b.level * 100)}%${b.charging ? '（充電中）' : ''}</b><small>${batOk ? '50%以上あるので、テストを受けられます' : '50%以上に充電してから受けてください'}</small></span></div>`;
+    else bat = `<div class="xbat"><span class="xbat-ic">${batSvg(null)}</span><span class="grow"><b>この端末では、充電の残りをアプリから確認できません</b><small>画面の上などで充電の残りを確かめてください</small></span></div><button class="xcheck ${xw.conf ? 'on' : ''}" data-act="conf" aria-pressed="${xw.conf}"><i>${ICON.check}</i><span>端末の充電が50%以上あることを確認しました</span></button>`;
+    const body = `
+      <section class="xwarn" role="alert">
+        <div class="xw-title">${ICON.alert}<span>【警告】</span></div>
+        <ul>
+          <li>問題回答時間は${ex.min}分です。(それ以上を超えると答えることができなくなるので気をつけてください。)</li>
+          <li>このアプリから出るとテストは失格とする。</li>
+          <li>回答したものは必ず見直しをすること。</li>
+          <li>必ず端末の充電が50%以上であること。</li>
+        </ul>
+      </section>
+      <section class="card tight xw-ex"><b>【${esc(ex.title)}】</b><div class="meta"><span class="tag">${ex.min}分</span><span class="tag">${ex.total}点満点</span><span class="tag">大問${ex.parts.length}</span></div><p class="sub">テスト中は、答えが合っているかは表示されません。最後に点数が出ます。英語の答えは、アプリ内のキーボードで入力します。</p></section>
+      ${bat}
+      <button class="btn primary block xstart" data-act="start" ${batOk ? '' : 'disabled'}>${ICON.play}理解して始めます</button>
+      <button class="btn ghost block" data-act="back" style="margin-top:8px">やめる</button>`;
+    return {
+      html: layout({ title: 'テストを受ける前に', back: true, body, nav: false, right: '' }), docTitle: '入試',
+      h: {
+        conf() { xw.conf = !xw.conf; beep('tap'); render(); },
+        start() {
+          if (xw.bat && xw.bat.api) {
+            readBattery().then(r => {
+              if (!xw) return; xw.bat = r;
+              if (r.api && r.level < BAT_MIN) { toast('充電が50%未満のため、テストを受けられません'); render(); return; }
+              exStart(xw.id);
+            });
+          } else exStart(xw.id);
+        }
+      },
+      after() { if (!xw.bat) readBattery().then(r => { if (!xw) return; xw.bat = r; if (cur.name === 'examWarn') render(); }); }
+    };
+  }
+
+  // ---------- テスト中 ----------
+  const KBA = [['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'], ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'], ['SH', 'z', 'x', 'c', 'v', 'b', 'n', 'm', 'BS'], ['NUM', ',', 'SP', '.', "'", '?', 'OK']];
+  const KBN = [['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'], ['-', '/', ':', ';', '(', ')', '!', '"', '&'], ['$', '%', '+', '=', '*', '#', '@', 'BS'], ['ABC', ',', 'SP', '.', "'", '?', 'OK']];
+  const KLAB = { SH: '⇧', BS: '⌫', SP: 'space', NUM: '123', ABC: 'ABC', OK: '完了' };
+  const KARIA = { SH: 'シフト（大文字）', BS: '1文字消す', SP: 'スペース', NUM: '数字・記号', ABC: 'アルファベット', OK: '入力を終える' };
+  function kbHtml() {
+    const rows = xu.num ? KBN : KBA;
+    const key = k => { const fn = KLAB[k]; const lab = fn || (xu.shift ? k.toUpperCase() : k); return `<button class="xk${fn ? ' fn k-' + k.toLowerCase() : ''}${k === 'SH' && xu.shift ? ' on' : ''}" data-act="xKey" data-v="${esc(k)}" aria-label="${esc(KARIA[k] || lab)}">${esc(lab)}</button>`; };
+    return `<div class="xkb" role="group" aria-label="アプリ内キーボード"><div class="xkb-bar"><span>${xu.kb && xu.kb.k < 0 ? '英文を入力' : '単語を入力'}・予測変換は出ません</span></div>${rows.map(r => `<div class="xkb-r">${r.map(key).join('')}</div>`).join('')}</div>`;
+  }
+  const xfInner = (val, hint, on) => `${val ? `<span class="xv">${esc(val)}</span>` : hint ? `<span class="ph">${esc(hint)}…</span>` : (on ? '' : '<span class="ph">タップして入力</span>')}${on ? '<i class="caret" aria-hidden="true"></i>' : ''}`;
+  const fieldHtml = (k, val, hint, big, on) => `<button class="xf${big ? ' big' : ''}${on ? ' on' : ''}${val ? '' : ' empty'}" data-act="xField" data-k="${k}" aria-label="${big ? '英文の解答欄' : '解答欄 ' + (k + 1)}">${xfInner(val, hint, on)}</button>`;
+  function exQHtml(x, a) {
+    const it = x.it; const kb = xu.kb && xu.kb.key === x.key ? xu.kb.k : null;
+    const no = `<div class="xno">${esc(it.no)}</div>`;
+    if (it.t === 'choice') return `${no}<div class="xqt">${it.q}</div><div class="xch">${it.ch.map((c, k) => `<button class="xop${a === k ? ' on' : ''}" data-act="xPick" data-v="${k}" aria-pressed="${a === k}"><b>${XK[k]}</b><span>${c}</span></button>`).join('')}</div>`;
+    if (it.t === 'slots') return `${no}<div class="xqt">${it.q}</div><div class="xslots">${it.sl.map((s, k) => `<div class="xslot"><div class="xsl-l">${esc(s.l)}</div><div class="xsl-o${s.o.some(o => o.length > 2) ? ' wide' : ''}">${s.o.map((o, j) => { const on = !!a && a[k] === j; return `<button class="xsb${on ? ' on' : ''}" data-act="xSlot" data-s="${k}" data-v="${j}" aria-pressed="${on}">${esc(o)}</button>`; }).join('')}</div></div>`).join('')}</div>`;
+    if (it.t === 'text') { let q = it.q; it.bl.forEach((b, k) => { q = q.replace(`{${k + 1}}`, fieldHtml(k, (a || [])[k] || '', b.h, false, kb === k)); }); return `${no}<div class="xqt xfill">${q}</div>`; }
+    if (it.t === 'multi') { const sel = a || []; return `${no}<div class="xqt">${it.q}</div><p class="xsel">${it.n}つ選びなさい（選択中 ${sel.length} / ${it.n}）</p><div class="xch">${it.ch.map((c, k) => { const on = sel.includes(k); return `<button class="xop${on ? ' on' : ''}" data-act="xMulti" data-v="${k}" aria-pressed="${on}"><b>${XK[k]}</b><span>${c}</span></button>`; }).join('')}</div>`; }
+    return `${no}<div class="xqt">${it.q}</div>${fieldHtml(-1, a || '', '', true, kb === -1)}<p class="xsel">英文は下のアプリ内キーボードで入力します（大文字は ⇧）</p>`;
+  }
+  function examRun() {
+    const c = S.exam.cur; if (!c) return examScr();
+    const ex = examById(c.id); if (!ex) { S.exam.cur = null; save(); return examScr(); }
+    if (!xu) xu = xuNew();
+    const items = exItems(ex); const i = Math.max(0, Math.min(c.i || 0, items.length - 1)); c.i = i;
+    const x = items[i]; const left = c.end - Date.now();
+    const done = items.filter(y => exState(y.it, c.ans[y.key]) === 2).length;
+    const top = `<header class="topbar xtop"><div class="xclock${left < 300000 ? ' low' : ''}" role="timer" aria-label="残り時間">${ICON.timer}<b data-x="left">${exClock(left)}</b></div><div class="grow xpos"><b>大問${x.p.no}</b><span>${esc(x.it.no)}</span></div><button class="btn sm${xu.list ? ' primary' : ''}" data-act="xList">${ICON.table}見直し一覧</button></header><div class="xprog" aria-hidden="true"><i style="width:${Math.round(done / items.length * 100)}%"></i></div>`;
+    let main;
+    if (xu.list) {
+      main = `<div class="xlist"><h2>見直し一覧</h2><p class="sub">回答ずみ ${done} / ${items.length}問。番号をタップすると、その問題にもどれます。</p>
+        ${ex.parts.map((p, pi) => `<div class="xl-part"><div class="xl-h"><b>大問${p.no}</b><span>${esc(p.title)}</span></div><div class="xl-grid">${items.filter(y => y.pi === pi).map(y => { const st = exState(y.it, c.ans[y.key]); const j = items.indexOf(y); return `<button class="xl-b s${st}${j === i ? ' cur' : ''}" data-act="xGo" data-i="${j}"><b>${esc(y.it.no)}</b><small>${['未回答', 'とちゅう', '回答ずみ'][st]}</small></button>`; }).join('')}</div></div>`).join('')}
+        <button class="btn primary block" data-act="xSubmit" style="margin-top:6px">${ICON.check}解答を提出する</button>
+        <button class="btn ghost block" data-act="xList" style="margin-top:8px">問題にもどる</button></div>`;
+    } else {
+      const pas = x.p.pas ? `<section class="xpas${xu.pas ? '' : ' shut'}"><button class="xpas-h" data-act="xPas" aria-expanded="${xu.pas}">${ICON.book}<span class="grow">${x.p.no === 7 ? 'パンフレット' : /会話/.test(x.p.title) ? '会話文' : '本文'}</span><small>${xu.pas ? 'とじる' : 'ひらく'}</small></button><div class="xpas-b">${x.p.pas}</div></section>` : '';
+      main = `<div class="xpart"><span class="tag ac">大問${x.p.no}</span><b>${esc(x.p.title)}</b></div><p class="xinst">${esc(x.p.inst)}</p>${pas}<article class="card xq">${exQHtml(x, c.ans[x.key])}</article>`;
+    }
+    const last = i === items.length - 1;
+    const foot = xu.kb || xu.list ? '' : `<footer class="xfoot"><button class="btn" data-act="xPrev" ${i === 0 ? 'disabled' : ''}>${ICON.back}前へ</button><span class="xcount">${i + 1} / ${items.length}</span>${last ? `<button class="btn primary" data-act="xList">見直し一覧へ</button>` : `<button class="btn primary" data-act="xNext">次へ${ICON.chev}</button>`}</footer>`;
+    const setAns = v => { c.ans[x.key] = v; exSaveSoon(); };
+    const move = j => { if (j < 0 || j >= items.length) return; c.i = j; xu.kb = null; xu.list = false; exSaveSoon(); render(); window.scrollTo(0, 0); };
+    return {
+      html: top + `<main class="no-nav xmain${xu.kb ? ' kb-on' : ''}">${main}</main>` + foot + (xu.kb ? kbHtml() : ''), docTitle: '入試テスト',
+      h: {
+        xPick(b) { setAns(+b.dataset.v); render(); },
+        xSlot(b) { const arr = (c.ans[x.key] || []).slice(); const k = +b.dataset.s, v = +b.dataset.v; arr[k] = arr[k] === v ? null : v; setAns(arr); render(); },
+        xMulti(b) { const v = +b.dataset.v; let arr = (c.ans[x.key] || []).slice(); if (arr.includes(v)) arr = arr.filter(y => y !== v); else { if (arr.length >= x.it.n) { toast(`${x.it.n}つまで選べます。ほかを選ぶときは、選んだものをもう一度タップして外してね`); return; } arr.push(v); } setAns(arr); render(); },
+        xField(b) { xu.kb = { key: x.key, k: +b.dataset.k }; xu.focus = true; render(); },
+        xKey(b) { exKey(b.dataset.v); },
+        xPrev() { move(i - 1); }, xNext() { move(i + 1); },
+        xGo(b) { move(+b.dataset.i); },
+        xList() { xu.list = !xu.list; xu.kb = null; render(); window.scrollTo(0, 0); },
+        xPas() { xu.pas = !xu.pas; render(); },
+        xSubmit() {
+          const un = items.length - done;
+          modal({ title: '解答を提出しますか？', body: `<p>提出すると、答えを変えることはできません。</p>${un ? `<p class="xm-warn">まだ回答が終わっていない問題が <b>${un}問</b> あります。</p>` : '<p class="sub">すべての問題に回答しています。</p>'}`, buttons: [{ label: '提出する', cls: 'primary', act: () => { exFinish('submit'); } }, { label: 'もどる' }] });
+        }
+      },
+      after() {
+        const pb = app.querySelector('.xpas-b');
+        if (pb) { if (xu.pasTop && xu.pasTop.pi === x.pi) pb.scrollTop = xu.pasTop.top; pb.addEventListener('scroll', () => { if (xu) xu.pasTop = { pi: x.pi, top: pb.scrollTop }; }, { passive: true }); }
+        if (xu.focus) { xu.focus = false; const f = app.querySelector('.xf.on'); if (f) f.scrollIntoView({ block: 'center' }); }
+      }
+    };
+  }
+  function exKey(v) {
+    const c = S.exam && S.exam.cur; if (!c || !xu || !xu.kb) return;
+    const f = xu.kb; const ex = examById(c.id); const x = exItems(ex)[c.i]; if (!x || x.key !== f.key) { xu.kb = null; render(); return; }
+    if (v === 'OK') { xu.kb = null; render(); return; }
+    if (v === 'SH') { xu.shift = !xu.shift; kbRefresh(); return; }
+    if (v === 'NUM' || v === 'ABC') { xu.num = v === 'NUM'; kbRefresh(); return; }
+    let s = f.k < 0 ? String(c.ans[f.key] || '') : String((c.ans[f.key] || [])[f.k] || '');
+    if (v === 'BS') s = s.slice(0, -1);
+    else if (v === 'SP') { if (!s || / $/.test(s)) return; s += ' '; }
+    else { let ch = v; if (xu.shift) { ch = ch.toUpperCase(); xu.shift = false; } s += ch; }
+    if (s.length > (f.k < 0 ? 140 : 24)) return;
+    if (f.k < 0) c.ans[f.key] = s; else { const arr = (c.ans[f.key] || []).slice(); arr[f.k] = s; c.ans[f.key] = arr; }
+    exSaveSoon();
+    const el = app.querySelector(`.xf[data-k="${f.k}"]`);
+    if (el) { el.innerHTML = xfInner(s, f.k >= 0 && x.it.bl ? x.it.bl[f.k].h : '', true); el.classList.toggle('empty', !s); }
+    kbRefresh();
+  }
+  function kbRefresh() { const kb = app.querySelector('.xkb'); if (kb && xu && xu.kb) kb.outerHTML = kbHtml(); }
+  // パソコンのキーボードでも入力できる（予測変換のない直接入力）
+  document.addEventListener('keydown', e => {
+    if (cur.name !== 'examRun' || !xu || !xu.kb || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.modal-bg')) return;
+    let v = null;
+    if (e.key === 'Backspace') v = 'BS'; else if (e.key === 'Enter' || e.key === 'Escape') v = 'OK'; else if (e.key === ' ') v = 'SP';
+    else if (e.key && e.key.length === 1 && /[a-zA-Z0-9.,'?!\-/:;()"&$%+=*#@]/.test(e.key)) v = e.key;
+    if (!v) return;
+    e.preventDefault();
+    if (/^[A-Z]$/.test(v)) { xu.shift = true; v = v.toLowerCase(); }
+    exKey(v);
+  });
+
+  // ---------- 結果 ----------
+  const exRight = it => {
+    if (it.t === 'choice') return `${XK[it.a]}　${it.ch[it.a]}`;
+    if (it.t === 'slots') return it.sl.map((s, k) => `${esc(s.l)} ${esc(s.o[it.a[k]])}`).join('　');
+    if (it.t === 'text') return it.bl.map(b => { const cap = w => (b.h && /[A-Z]/.test(b.h) ? w.charAt(0).toUpperCase() + w.slice(1) : w); return b.acc.length > 1 ? `${cap(b.acc[0])}（${b.acc.slice(1).map(cap).join('・')}も正解）` : cap(b.acc[0]); }).join(' / ');
+    if (it.t === 'multi') return it.a.map(k => XK[k]).join('・');
+    return `${esc(it.model)}（例）`;
+  };
+  const exMine = (it, a) => {
+    const none = '<span class="xd-none">未回答</span>';
+    if (exState(it, a) === 0) return none;
+    if (it.t === 'choice') return `${XK[a]}　${it.ch[a]}`;
+    if (it.t === 'slots') return it.sl.map((s, k) => `${esc(s.l)} ${a && a[k] !== undefined && a[k] !== null ? esc(s.o[a[k]]) : '—'}`).join('　');
+    if (it.t === 'text') return it.bl.map((b, k) => esc((a || [])[k] || '—')).join(' / ');
+    if (it.t === 'multi') return a.map(k => XK[k]).join('・');
+    return esc(a);
+  };
+  function examResult(p) {
+    const r = S.exam.res.find(y => y.rid === p.rid) || S.exam.res[S.exam.res.length - 1];
+    const ex = r && examById(r.id);
+    if (!r || !ex) return examScr();
+    const items = exItems(ex); const dq = r.reason === 'left';
+    const face = dq ? 'sad' : r.sc >= 80 ? 'sparkle' : r.sc >= 60 ? 'smile' : r.sc >= 40 ? 'fight' : 'cry';
+    const msg = dq ? 'アプリから出たので、そこで試験は終わりになったよ…（失格）。本番では最後まで集中しようね…'
+      : r.reason === 'time' ? `時間切れ…${r.sc}点だったよ。時間配分も練習しよう…`
+        : r.sc >= 80 ? `${r.sc}点！すごい…！この調子で本番もいけるよ…` : r.sc >= 60 ? `${r.sc}点…あと少し！まちがえたところを解説で見直そう…` : `${r.sc}点…。解説を読んで、もう一度挑戦しよう…`;
+    const detail = xr.open ? ex.parts.map((pp, pi) => `<div class="sec-title">大問${pp.no}　${esc(pp.title)}</div>${items.filter(y => y.pi === pi).map(y => {
+      const a = r.ans[y.key]; const g = exGrade(y.it, a);
+      const showQ = (y.it.t === 'choice' || y.it.t === 'text') && y.it.q.length < 220 && !/[ぁ-ん]{6}/.test(y.it.q.replace(/<[^>]+>/g, ''));
+      const qtxt = showQ ? `<div class="xd-q">${y.it.q.replace(/\{\d\}/g, '（　　）')}</div>` : '';
+      return `<div class="xd ${g.sc === g.max ? 'ok' : g.sc > 0 ? 'mid' : 'ng'}"><div class="xd-h"><b>${esc(y.it.no)}</b><span class="tag ${g.sc === g.max ? 'ok' : g.sc > 0 ? 'warn' : 'ng'}">${g.sc} / ${g.max}点</span></div>${qtxt}<div class="xd-r"><span>あなたの答え</span><b>${exMine(y.it, a)}</b></div><div class="xd-r"><span>正解</span><b>${exRight(y.it)}</b></div><p class="xd-exp">${esc(y.it.exp)}</p></div>`;
+    }).join('')}`).join('') + '<p class="sub" style="margin:12px 2px">※英文で答える問題は、正解の言い方に合っているかを自動で採点しています。表現が少しちがっても正しい場合があるので、先生にも確かめてみてください。</p>' : '';
+    const body = `
+      <section class="card xres${dq ? ' dq' : ''}">
+        ${dq ? '<div class="xdq">失格</div>' : ''}
+        <div class="sub">【${esc(ex.title)}】</div>
+        <div class="xres-sc"><b>${r.sc}</b><span>/ ${ex.total}点</span></div>
+        <div class="meta" style="justify-content:center"><span class="tag ${dq ? 'ng' : r.reason === 'time' ? 'warn' : 'ok'}">${dq ? 'アプリから出たため終了' : r.reason === 'time' ? '時間切れで終了' : '提出して終了'}</span><span class="tag">解答時間 ${exDur(r.used)}</span><span class="tag">回答 ${r.done} / ${items.length}問</span></div>
+      </section>
+      ${fuwa(msg, face)}
+      <div class="sec-title">大問別の得点</div>
+      <section class="card tight">${ex.parts.map((pp, pi) => { const mx = sum(items.filter(y => y.pi === pi).map(y => exMax(y.it))); const v = r.per[pi] || 0; return `<div class="xpr"><span class="xpr-l"><b>大問${pp.no}</b><small>${esc(pp.title)}</small></span><div class="bar"><i style="width:${pct(v, mx)}%"></i></div><span class="xpr-v">${v}<small>/${mx}</small></span></div>`; }).join('')}</section>
+      <button class="btn block" data-act="ans" style="margin-top:4px">${ICON.eye}${xr.open ? '解答と解説をとじる' : '解答と解説を見る'}</button>
+      ${detail}
+      <div class="row" style="margin-top:14px"><button class="btn" style="flex:1" data-act="top">入試トップへ</button><button class="btn primary" style="flex:1" data-act="again">${ICON.refresh}もう一度受ける</button></div>`;
+    return {
+      html: layout({ title: 'テストの結果', body, right: '' }), docTitle: 'テストの結果',
+      // 結果をしばらく表示できたら、次回のお知らせは出さない（アプリを閉じたときは出す）
+      after() { if (r.nb) setTimeout(() => { if (r.nb && !document.hidden && cur.name === 'examResult' && cur.p.rid === r.rid) { delete r.nb; save(); } }, 1500); },
+      h: {
+        ans() { xr.open = !xr.open; render(); },
+        top() { go('exam'); },
+        again() { xw = { id: r.id, bat: null, conf: false }; go('examWarn'); }
+      }
+    };
+  }
+
   // ================= settings =================
   function settings() {
     const p = S.profile || {};
@@ -1883,7 +2216,7 @@
   }
 
   // ================= boot =================
-  const SCREENS = { title: titleScr, login: loginScr, signup: signupScr, terms: termsScr, tutorial, home, study, understand, quiz: quizScreen, result, weak, weakUnit, timer, schedule, settings, profile: profileScr };
+  const SCREENS = { title: titleScr, login: loginScr, signup: signupScr, terms: termsScr, tutorial, home, study, understand, quiz: quizScreen, result, weak, weakUnit, timer, schedule, settings, profile: profileScr, exam: examScr, examWarn, examRun, examResult };
   // 「ログインしたままにする」のアカウント、またはこのタブでログイン中のアカウントに自動で入る
   (function autoLogin() {
     const id = ACC.keep || sesGet(); const a = id && accById(id);
