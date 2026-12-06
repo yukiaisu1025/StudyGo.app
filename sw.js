@@ -1,13 +1,15 @@
 /* Study Go — offline cache (only used when served over http/https) */
-const CACHE = 'studygo-v8';
+const CACHE = 'studygo-v9';
 const FACES = ['normal', 'smile', 'grin', 'sparkle', 'surprise', 'question', 'sad', 'cry', 'angry', 'shy', 'sleepy', 'wink', 'panic', 'love', 'smug', 'fight'];
 const FILES = ['./', 'index.html', 'css/style.css', 'js/core.js', 'js/essay.js', 'js/figures.js', 'js/maps.js', 'js/catalog.js', 'js/data/math.js', 'js/data/english.js', 'js/data/kokugo.js', 'js/data/science.js', 'js/data/science1.js', 'js/data/science2.js', 'js/data/science3.js', 'js/data/social.js', 'js/data/social-geo.js', 'js/data/social-hist1.js', 'js/data/social-hist2.js', 'js/data/social-civ.js', 'js/data/social-nyushi.js', 'js/data/adv-math.js', 'js/data/adv.js', 'js/data/exam-en.js', 'js/data/exam-ma.js', 'js/data/exam-ja.js', 'js/data/lessons.js', 'js/data/lessons-sc.js', 'js/data/lessons-so.js', 'js/app.js', 'manifest.webmanifest', 'img/icon-192.png', 'img/icon-512.png', 'img/favicon-64.png', 'img/apple-touch-icon.png'].concat(FACES.map(f => `img/fuwarin/${f}.webp`));
-self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
+// ブラウザに残っている古いファイルではなく、サーバーから取り直してしまう
+self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return;
-  // network first, fall back to cache (so updates show up when online)
-  e.respondWith(fetch(e.request).then(r => { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return r; }).catch(() => caches.match(e.request).then(m => m || caches.match('index.html'))));
+  // network first, fall back to cache (so updates show up when online).
+  // cache: 'no-cache' = いつもサーバーに新しい版がないか確かめる（GitHub Pages は10分間ブラウザに残すため）
+  e.respondWith(fetch(url.href, { cache: 'no-cache', credentials: 'same-origin' }).then(r => { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return r; }).catch(() => caches.match(e.request).then(m => m || caches.match('index.html'))));
 });

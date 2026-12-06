@@ -3,7 +3,7 @@
   'use strict';
   const esc = SG.esc, fmt = SG.fmt, R = SG.rnd;
   const app = document.getElementById('app');
-  const VERSION = '1.0.0';
+  const VERSION = '1.2.0';
 
   // ================= icons =================
   const sv = (d, cls) => `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -603,8 +603,17 @@
   let cur = { name: 'title', p: {} }; let hist = [];
   const OPEN = ['title', 'login', 'signup', 'terms']; // ログインしていなくても開ける画面
   const TABS = ['home', 'study', 'exam', 'timer', 'schedule', 'weak'];
+  // 新しい版のアプリが届いていたら、安全な画面に移るときに読みこみ直す
+  let updPending = false;
+  const UPD_BUSY = ['quiz', 'examRun', 'examWarn', 'examIntro', 'login', 'signup', 'tutorial'];
+  function updReload(next) {
+    if (!updPending || examOn() || (quiz && !quiz.done) || document.querySelector('.modal-bg')) return false;
+    if (UPD_BUSY.includes(cur.name) || UPD_BUSY.includes(next || cur.name)) return false;
+    updPending = false; flushAll(); location.reload(); return true;
+  }
   function go(name, p, opt) {
     opt = opt || {};
+    if (updPending && TABS.includes(name) && updReload(name)) return;
     if (examOn() && cur.name === 'examRun' && name !== 'examResult' && !opt.force) return; // テスト中はほかの画面に移れない
     if (quiz && !quiz.done && cur.name === 'quiz' && name !== 'quiz' && name !== 'result' && !opt.force) { confirmQuit(() => go(name, p, Object.assign({}, opt, { force: true }))); return; }
     if (name !== 'quiz' && cur.name === 'quiz' && quiz && !quiz.done) quiz = null;
@@ -2494,7 +2503,17 @@
   cloudInit();
   window.addEventListener('load', () => { setTimeout(cloudInit, 0); });
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && window.top === window.self) {
-    window.addEventListener('load', () => { try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) { /* ignore */ } });
+    window.addEventListener('load', () => {
+      try {
+        const had = !!navigator.serviceWorker.controller; let done = false;
+        navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+          // アプリにもどってきたときにも、新しい版がないか確かめる
+          document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+        }).catch(() => {});
+        // 新しい版が届いたら、1回だけ読みこみ直す（テスト・問題・入力のとちゅうなら、あとで）
+        navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had || done) return; done = true; updPending = true; updReload(); });
+      } catch (e) { /* ignore */ }
+    });
   }
   SG.app = { go, state: () => S, T, startQuiz, checkLogin, qitem: () => (quiz ? quiz.items[quiz.i] : null), lvInfo };
 })(SG);
