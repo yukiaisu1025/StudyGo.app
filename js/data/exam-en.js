@@ -145,6 +145,7 @@
   const P7 = {
     title: 'パンフレットの読解',
     inst: '次のパンフレットを読み、あとの問いに答えなさい。',
+    pl: 'パンフレット',
     pas: `<div class="xflyer"><h4>Winter English Camp for Junior High School Students</h4>
       <p>Hello, everyone! We would like to invite you to our winter English camp. ${ul('Whether you have been abroad or not, you can enjoy this camp!')} If you want to talk with people from other countries, this camp is for you. If you are *shy, don't worry. The most ${bx('A')} thing is to try to use English without *being afraid of making *mistakes.</p>
       <p>At our camp, you can take part in many ${bx('B')} activities. In English lessons, you will practice speaking and listening in small groups. You can also make a short movie, play sports, and cook food from around the world with our teachers. Our teachers come from all over the world, so you can learn about many ${bx('C')} cultures during the camp.</p>
