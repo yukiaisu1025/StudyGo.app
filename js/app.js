@@ -2084,12 +2084,18 @@
         }
       },
       after() {
+        exPad();
         const pb = app.querySelector('.xpas-b');
         if (pb) { if (xu.pasTop && xu.pasTop.pi === x.pi) pb.scrollTop = xu.pasTop.top; pb.addEventListener('scroll', () => { if (xu) xu.pasTop = { pi: x.pi, top: pb.scrollTop }; }, { passive: true }); }
         if (xu.focus) {
           xu.focus = false; const f = app.querySelector('.xf.on');
-          // ひらがなキーボードは背が高いので、入力らんを画面の上のほうに出す
-          if (f) { if (xu.kb && xu.kb.ka) window.scrollBy(0, f.getBoundingClientRect().top - window.innerHeight * 0.28); else f.scrollIntoView({ block: 'center' }); }
+          // 入力らんを、上のバーとキーボードのあいだのまん中に出す（キーボードの下にかくれないように）
+          if (f) {
+            const tb = app.querySelector('.xtop'); const kb = app.querySelector('.xkb');
+            const top = (tb ? tb.getBoundingClientRect().bottom : 64) + 10; const bottom = (kb ? kb.getBoundingClientRect().top : window.innerHeight) - 10;
+            const r = f.getBoundingClientRect();
+            window.scrollBy(0, r.top - (top + Math.max(0, (bottom - top - r.height) / 2)));
+          }
         }
       }
     };
@@ -2116,7 +2122,16 @@
     if (el) { el.innerHTML = f.m ? mInner(s, true) : f.ka ? kInner(s, true) : xfInner(s, f.k >= 0 && x.it.bl ? x.it.bl[f.k].h : '', true); el.classList.toggle('empty', !s); }
     kbRefresh();
   }
-  function kbRefresh() { const kb = app.querySelector('.xkb'); if (kb && xu && xu.kb) kb.outerHTML = kbHtml(); }
+  function kbRefresh() { const kb = app.querySelector('.xkb'); if (kb && xu && xu.kb) kb.outerHTML = kbHtml(); exPad(); }
+  // 画面の下に固定したバー（前へ・次へ）やキーボードの高さを測り、問題の下にその分の余白を取る。
+  // 最後の選択肢がバーの下にかくれて、押せなくなるのを防ぐ（ホームバーのある端末でも）
+  function exPad() {
+    const m = app.querySelector('main.xmain'); if (!m) return;
+    const f = app.querySelector('.xkb') || app.querySelector('.xfoot');
+    const h = f ? Math.ceil(f.getBoundingClientRect().height) : 0;
+    m.style.paddingBottom = `${h + 28}px`; m.style.setProperty('--xfh', `${h}px`);
+  }
+  window.addEventListener('resize', () => { if (cur.name === 'examRun') exPad(); });
   // パソコンのキーボードでも入力できる（予測変換のない直接入力）
   document.addEventListener('keydown', e => {
     if (cur.name !== 'examRun' || !xu || !xu.kb || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.modal-bg')) return;
