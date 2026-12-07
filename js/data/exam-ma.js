@@ -422,7 +422,7 @@
 
   const parts = [P1, P2, P3, P4, P5, P6, P7, P8].map((p, i) => Object.assign({ no: i + 1 }, p));
   SG.EXAMS = (SG.EXAMS || []).concat([{
-    id: 'ma-mock-1', sub: 'ma', title: '私立公立高校入試対策問題（数学）', short: '入試対策（数学）',
+    id: 'ma-mock-1', sub: 'ma', cat: 'mock', title: '私立公立高校入試対策問題（数学）', short: '入試対策（数学）',
     min: 45, total: 100, parts
   }]);
 })(SG);

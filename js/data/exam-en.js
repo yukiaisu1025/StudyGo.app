@@ -248,7 +248,7 @@
 
   const parts = [P1, P2, P3, P4, P5, P6, P7, P8, P9].map((p, i) => Object.assign({ no: i + 1 }, p));
   SG.EXAMS = [{
-    id: 'en-mock-1', sub: 'en', title: '私立公立高校入試対策問題（英語）', short: '入試対策（英語）',
+    id: 'en-mock-1', sub: 'en', cat: 'mock', title: '私立公立高校入試対策問題（英語）', short: '入試対策（英語）',
     min: 45, total: 100, parts
   }];
   SG.examNorm = { norm, word, sent };

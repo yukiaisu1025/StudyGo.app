@@ -539,6 +539,13 @@ textarea.input { min-height: 120px; font-size: 12px; font-family: ui-monospace, 
 .ti-acts { display: grid; gap: 10px; margin-top: 18px; }
 .ti-start { min-height: 60px; font-size: 19px; border-radius: 18px; }
 .ti-start .ic { width: 20px; height: 20px; }
+.ti-guest { min-height: 52px; font-size: 16px; border-radius: 16px; }
+.ti-guest .ic, .g-btn .ic { width: 18px; height: 18px; }
+.g-btn { margin-top: 8px; }
+.g-list { margin: 10px 0 0; padding-left: 1.2em; display: grid; gap: 4px; font-size: 14px; line-height: 1.6; }
+.g-terms { margin: 10px 0 0; }
+.g-note { margin: 4px 4px 8px; }
+.xcat-sub { margin: -4px 4px 10px; }
 .ti-who { margin: 0; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; color: var(--tx2); font-size: 14px; text-align: center; }
 .ti-who .ic { width: 16px; height: 16px; }
 .ti-who b { color: var(--tx); }

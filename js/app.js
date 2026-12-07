@@ -3,7 +3,7 @@
   'use strict';
   const esc = SG.esc, fmt = SG.fmt, R = SG.rnd;
   const app = document.getElementById('app');
-  const VERSION = '1.2.0';
+  const VERSION = '1.3.0';
 
   // ================= icons =================
   const sv = (d, cls) => `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -68,6 +68,10 @@
   let ACC = regFix(SG.store.regLoad());
   let me = null;
   const accById = id => ACC.list.find(a => a.id === id) || null;
+  // ゲスト：パスワードなしで使えるアカウント（記録はこの端末に保存。あとからアカウントに引きつげる）
+  const GUEST = { id: 'guest', name: 'ゲスト', guest: true };
+  const accFind = id => (id === GUEST.id ? GUEST : accById(id));
+  const isGuest = () => !!(me && me.guest);
   const newId = () => Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
   function regSave() { SG.store.regSave(ACC); cloudRegQueue(); }
   // ほかの保存先の一覧と合わせる（変わったら true）
@@ -271,6 +275,35 @@
     if (me && ACC.keep === me.id) ACC.keep = null;
     leaveAccount(); regSave();
     auth = authInit(); cur = { name: 'title', p: {} }; render(); window.scrollTo(0, 0);
+  }
+  // ゲストではじめる（はじめてのときだけ、説明と利用規約の確認を出す）
+  function guestStart() {
+    const enter = () => { auth = authInit(); enterAccount(GUEST, true); beep('done'); toast('ゲストではじめたよ'); goIn(); };
+    if (ACC.gOk) { enter(); return; }
+    let closeM = null;
+    closeM = modal({
+      title: 'ゲストで使う',
+      body: `${fuwa('アカウントを作らなくても、すぐに使えるよ…', 'smile', 'sm')}
+        <ul class="g-list"><li>パスワードはいりません</li><li>記録は、この端末（ブラウザ）に保存されます</li><li>この端末を使う人なら、だれでも開けます</li><li>あとから「設定」で、アカウントを作って記録を引きつげます</li></ul>
+        <p class="sub g-terms">はじめると、<button type="button" class="linkish" data-g="terms">利用規約</button>に同意したことになります。</p>`,
+      buttons: [{ label: '同意してはじめる', cls: 'primary', act: () => { ACC.gOk = true; enter(); } }, { label: 'やめる' }],
+      onOpen(bg) { const t = bg.querySelector('[data-g="terms"]'); if (t) t.addEventListener('click', () => { if (closeM) closeM(); go('terms'); }); }
+    });
+  }
+  // ゲストの記録を、新しく作ったアカウントに引きつぐ（ゲストの記録は消して、次のゲストは最初から）
+  function guestToAccount(acc, keep) {
+    if (!isGuest()) return;
+    if (T.a && T.a.running) T.pause(false);
+    const data = JSON.parse(JSON.stringify(S));
+    const gd = cloud.doc;
+    clearTimeout(cloud.timer); cloud.doc = null; cloud.lastStr = null; cloud.dirty = false; cloud.busy = false; cloud.last = 0;
+    me = null; S = DEF(); quiz = null; tut = null; hist = []; sesSet(null);
+    SG.store.removeAccount(GUEST.id);
+    if (gd && typeof gd.delete === 'function') gd.delete().catch(() => {});
+    if (ACC.keep === GUEST.id) ACC.keep = null;
+    enterAccount(acc, keep);
+    S = fill(data, DEF()); S.exam.cur = null; migrateLv();
+    save(); SG.store.flush();
   }
   // タイトル画面などから勉強画面へ
   function goIn() {
@@ -719,7 +752,7 @@
     </div>`;
   }
   function tutorial() {
-    if (!tut) tut = { step: 0, p: Object.assign({ name: me ? me.name : '', gender: null, grade: null, juku: null }, S.profile || {}) };
+    if (!tut) tut = { step: 0, p: Object.assign({ name: me && !me.guest ? me.name : '', gender: null, grade: null, juku: null }, S.profile || {}) };
     clearTimeout(tut.timer);
     if (tut.offKey) { tut.offKey(); tut.offKey = null; }
     const st = tut.step, p = tut.p;
@@ -1761,6 +1794,9 @@
   const goalOf = () => (typeof S.exam.goal === 'number' ? S.exam.goal : null);
   const needTalk = n => (n >= 90 ? 'かなりの高得点が必要…。毎日コツコツ、ミスゼロをめざそう…' : n >= 75 ? 'ミスを減らせば、きっととどくよ…！' : n >= 60 ? '平均より少し上をめざそう…。苦手をひとつずつ減らしていこう…' : '基本をしっかり固めれば大丈夫…！');
   // 各テストの最新の結果（失格はのぞく）
+  // 分析などで使うテストの名前（公立高校入試問題は「国語（公立）」のように分ける）
+  const xName = ex => (SG.SUBJ[ex.sub] ? SG.SUBJ[ex.sub].name : ex.short) + (ex.cat === 'pub' ? '（公立）' : '');
+  const XCATS = [{ id: 'mock', t: '私立・公立 入試対策' }, { id: 'pub', t: '公立高校入試問題' }];
   const latestOf = id => { const rs = S.exam.res.filter(r => r.id === id && r.reason !== 'left'); return rs.length ? rs[rs.length - 1] : null; };
 
   // ---------- 入試タブのショート（志望校の偏差値 → 必要な点数 → 注意点） ----------
@@ -1878,7 +1914,7 @@
     const rows = EXAMS.map(ex => ({ ex, r: latestOf(ex.id), n: S.exam.res.filter(r => r.id === ex.id && r.reason !== 'left').length }));
     const done = rows.filter(x => x.r);
     if (!done.length) return '';
-    const sname = ex => (SG.SUBJ[ex.sub] ? SG.SUBJ[ex.sub].name : ex.short);
+    const sname = xName;
     const subj = rows.map(({ ex, r, n }) => {
       const best = n ? Math.max(...S.exam.res.filter(y => y.id === ex.id && y.reason !== 'left').map(y => y.sc)) : null;
       const st = !r ? '<span class="xa-st">まだ受けていません</span>' : need === null ? `<span class="xa-st">偏差値 ${devOf(r.sc)}</span>` : r.sc >= need ? `<span class="tag ok">目標クリア</span>` : `<span class="tag warn">あと${need - r.sc}点</span>`;
@@ -1892,7 +1928,7 @@
       </div>`;
     }).join('');
     const avg = Math.round(sum(done.map(x => x.r.sc)) / done.length * 10) / 10;
-    const allLine = `<div class="xa-all"><span>受けた教科（${done.length}教科）の平均</span><b>${avg}<small>点</small></b><span class="xa-dev">偏差値 ${devOf(avg)}</span>${need === null ? '' : avg >= need ? '<span class="tag ok">目標クリア</span>' : `<span class="tag warn">あと${Math.round((need - avg) * 10) / 10}点</span>`}</div>`;
+    const allLine = `<div class="xa-all"><span>受けたテスト（${done.length}つ）の平均</span><b>${avg}<small>点</small></b><span class="xa-dev">偏差値 ${devOf(avg)}</span>${need === null ? '' : avg >= need ? '<span class="tag ok">目標クリア</span>' : `<span class="tag warn">あと${Math.round((need - avg) * 10) / 10}点</span>`}</div>`;
     // 大問ごとの得点率
     const parts = [];
     done.forEach(({ ex, r }) => { const items = exItems(ex); ex.parts.forEach((pp, pi) => { const mx = sum(items.filter(y => y.pi === pi).map(y => exMax(y.it))); const v = (r.per || [])[pi] || 0; parts.push({ ex, pp, v, mx, rate: pct(v, mx) }); }); });
@@ -1920,11 +1956,7 @@
         ${need === null ? '<p class="sub xg-none">偏差値を入れると、このテストで必要な点数がわかるよ</p>' : `<div class="xg-need"><span>必要な点数（目安）</span><b><small>各教科</small>${need}<small>点</small></b></div><p class="xg-foot">平均55点 ＝ 偏差値50・偏差値1 ＝ 1.5点で計算</p>`}
         <button class="btn ghost block sm xg-tips" data-act="xiTips">${ICON.alert}テストの注意点をショートで見る</button>
       </section>`;
-    const body = `${fuwa('本番と同じように、45分で解いてみよう…。とちゅうでアプリから出ると失格になるから気をつけてね…', 'fight')}
-      ${goalCard}
-      ${examAnalysis()}
-      <div class="sec-title">${ICON.exam}テスト</div>
-      ${EXAMS.map(ex => {
+    const xCard = ex => {
         const rs = res.filter(r => r.id === ex.id); const ok = rs.filter(r => r.reason !== 'left');
         const best = ok.length ? Math.max(...ok.map(r => r.sc)) : null; const last = rs[rs.length - 1];
         return `<article class="card xcard">
@@ -1933,7 +1965,11 @@
           <div class="xc-stats"><div><b>${best === null ? '—' : best}</b><small>ベスト</small></div><div><b>${last ? last.sc : '—'}</b><small>前回</small></div><div class="xc-goal"><b>${need === null ? '—' : need}</b><small>目標</small></div></div>
           <button class="btn primary block" data-act="take" data-id="${ex.id}">${ICON.pen}テストを受ける</button>
         </article>`;
-      }).join('')}
+    };
+    const body = `${fuwa('本番と同じように、45分で解いてみよう…。とちゅうでアプリから出ると失格になるから気をつけてね…', 'fight')}
+      ${goalCard}
+      ${examAnalysis()}
+      ${XCATS.map(c => { const list = EXAMS.filter(ex => (ex.cat || 'mock') === c.id); return list.length ? `<div class="sec-title">${ICON.exam}${c.t}</div>${c.id === 'pub' ? '<p class="sub xcat-sub">公立高校の入試の形に合わせた問題だよ。</p>' : ''}${list.map(xCard).join('')}` : ''; }).join('')}
       ${res.length ? `<div class="sec-title">これまでの結果</div><section class="card tight">${res.slice().reverse().slice(0, 10).map(r => { const ex = examById(r.id); return `<button class="kv xrow" data-act="res" data-r="${r.rid}"><span class="grow"><b>${ex ? esc(ex.short || ex.title) : 'テスト'}</b><small>${exWhen(r.t)}・${exDur(r.used)}</small></span><span class="tag ${r.reason === 'left' ? 'ng' : r.reason === 'time' ? 'warn' : 'ok'}">${XREASON[r.reason] || ''}</span><b class="xrow-sc">${r.sc}<small>点</small></b></button>`; }).join('')}</section>` : ''}`;
     return {
       html: layout({ title: '入試', body }), docTitle: '入試',
@@ -2240,11 +2276,13 @@
       </section>
       <div class="sec-title">アカウント</div>
       <section class="card tight">
-        <div class="kv"><span>ログイン中</span><b>${esc(me ? me.name : '')}</b></div>
-        <div class="kv"><span>ログインしたままにする</span><label class="switch"><input type="checkbox" data-in="keepin" ${me && ACC.keep === me.id ? 'checked' : ''} aria-label="ログインしたままにする"><span></span></label></div>
-        <div class="kv"><span>パスワードを変更</span><button class="btn sm" data-act="pwchg">変更</button></div>
+        <div class="kv"><span>${isGuest() ? '使用中' : 'ログイン中'}</span><b>${esc(me ? me.name : '')}</b></div>
+        ${isGuest() ? `<p class="sub g-note">ゲストの記録は、この端末だけに保存されるよ。アカウントを作ると、パスワードで記録を守れるよ。</p>
+        <div class="kv"><span>アカウントを作って記録を引きつぐ</span><button class="btn sm primary" data-act="g2acc">作る</button></div>` : ''}
+        <div class="kv"><span>${isGuest() ? '次もゲストで自動で開く' : 'ログインしたままにする'}</span><label class="switch"><input type="checkbox" data-in="keepin" ${me && ACC.keep === me.id ? 'checked' : ''} aria-label="${isGuest() ? '次もゲストで自動で開く' : 'ログインしたままにする'}"><span></span></label></div>
+        ${isGuest() ? '' : '<div class="kv"><span>パスワードを変更</span><button class="btn sm" data-act="pwchg">変更</button></div>'}
         <div class="kv"><span>利用規約</span><button class="btn sm" data-act="terms">読む</button></div>
-        <div class="kv"><span>ログアウト</span><button class="btn sm" data-act="logout">ログアウト</button></div>
+        <div class="kv"><span>${isGuest() ? 'ゲストをやめる（ログアウト）' : 'ログアウト'}</span><button class="btn sm" data-act="logout">ログアウト</button></div>
       </section>
       <div class="sec-title">アプリの色</div>
       <section class="card"><div class="theme-grid">${THEMES.map(t => `<button class="theme-op ${S.settings.theme === t.id ? 'on' : ''}" data-act="theme" data-v="${t.id}" aria-pressed="${S.settings.theme === t.id}"><span class="sw">${t.c.map(c => `<i style="background:${c}"></i>`).join('')}</span>${t.name}</button>`).join('')}</div></section>
@@ -2260,7 +2298,7 @@
         <div class="kv"><span>効果音</span><label class="switch"><input type="checkbox" data-in="snd" ${S.settings.sound ? 'checked' : ''} aria-label="効果音"><span></span></label></div>
         <div class="kv"><span>チュートリアルをもう一度見る</span><button class="btn sm" data-act="tut">見る</button></div>
         <div class="kv"><span style="color:var(--ng)">このアカウントの記録をすべて削除</span><button class="btn sm danger" data-act="reset">削除</button></div>
-        <div class="kv"><span style="color:var(--ng)">アカウントを削除</span><button class="btn sm danger" data-act="delacc">削除</button></div>
+        ${isGuest() ? '' : '<div class="kv"><span style="color:var(--ng)">アカウントを削除</span><button class="btn sm danger" data-act="delacc">削除</button></div>'}
       </section>
       <section class="card" style="text-align:center"><img src="img/icon-192.png" alt="Study Go のアイコン" width="72" height="72" style="width:72px;border-radius:18px"><div style="font-weight:800;margin-top:6px">Study Go</div><div class="sub">バージョン ${VERSION}・問題数 ${SG.UNITS.reduce((a, u) => a + u.n, 0).toLocaleString()}問</div></section>`;
     return {
@@ -2269,7 +2307,8 @@
         theme(b) { S.settings.theme = b.dataset.v; save(); render(); },
         snd(el) { S.settings.sound = el.checked; save(); if (el.checked) beep('ok'); },
         tut() { tut = { step: 0, p: Object.assign({}, S.profile) }; S.tutorialDone = false; save(); render(); },
-        keepin(el) { if (!me) return; ACC.keep = el.checked ? me.id : (ACC.keep === me.id ? null : ACC.keep); regSave(); toast(el.checked ? '次からは自動でログインするよ' : '次からはパスワードを聞くよ'); },
+        keepin(el) { if (!me) return; ACC.keep = el.checked ? me.id : (ACC.keep === me.id ? null : ACC.keep); regSave(); toast(isGuest() ? (el.checked ? '次もゲストで自動で開くよ' : '次はタイトル画面から選んでね') : el.checked ? '次からは自動でログインするよ' : '次からはパスワードを聞くよ'); },
+        g2acc() { if (!isGuest()) return; auth = authInit(); auth.nm = ''; go('signup'); },
         terms() { go('terms', { from: 'settings' }); },
         logout() {
           const a = T.a;
@@ -2356,17 +2395,19 @@
   const dateJa = t => { const d = new Date(t); return (d.getMonth() + 1) + '月' + d.getDate() + '日'; };
   function titleScr() {
     const n = ACC.list.length;
+    const who = me ? (me.guest ? (S.profile && S.profile.name) || 'ゲスト' : me.name) : '';
     const html = `<div class="title-scr">
       <div class="ti-bg" aria-hidden="true"><i></i><i></i><i></i></div>
       <div class="ti-main">
         <img class="ti-logo" src="img/icon-192.png" alt="" width="104" height="104">
         <h1 class="ti-name">Study Go</h1>
         <p class="ti-tag">中学生のための勉強アプリ</p>
-        <div class="ti-fuwa"><img src="${faceSrc(me ? 'grin' : 'smile')}" alt="ふわりん" width="132" height="132"><div class="bubble">${fmt(say(me ? `${me.name}、おかえり…今日もいっしょにがんばろう…` : 'いっしょに勉強しよう…'))}</div></div>
+        <div class="ti-fuwa"><img src="${faceSrc(me ? 'grin' : 'smile')}" alt="ふわりん" width="132" height="132"><div class="bubble">${fmt(say(me ? `${who}、おかえり…今日もいっしょにがんばろう…` : 'いっしょに勉強しよう…'))}</div></div>
       </div>
       <div class="ti-acts">
         <button class="btn primary ti-start" data-act="start">${ICON.play}${me ? 'スタート' : 'はじめる'}</button>
-        ${me ? `<p class="ti-who">${ICON.user}<span><b>${esc(me.name)}</b> でログイン中</span><button class="linkish" data-act="other">別のアカウント</button></p>` : `<p class="ti-who">${n ? `この端末のアカウント：${n}つ` : 'はじめての人は、アカウントを作ってね'}</p>`}
+        ${me ? '' : `<button class="btn ti-guest" data-act="guest">${ICON.user}ログインしないで使う（ゲスト）</button>`}
+        ${me ? `<p class="ti-who">${ICON.user}<span><b>${esc(me.name)}</b> ${me.guest ? 'で使用中' : 'でログイン中'}</span><button class="linkish" data-act="other">${me.guest ? 'ログインする' : '別のアカウント'}</button></p>` : `<p class="ti-who">${n ? `この端末のアカウント：${n}つ` : 'アカウントがなくても、ゲストで使えるよ'}</p>`}
       </div>
       <footer class="ti-foot"><button class="linkish" data-act="terms">利用規約</button><span>・</span><span>ver ${VERSION}・${SG.UNITS.reduce((a, u) => a + u.n, 0).toLocaleString()}問</span></footer>
     </div>`;
@@ -2375,6 +2416,7 @@
       h: {
         start() { beep('start'); if (me) goIn(); else { auth = authInit(); go(n ? 'login' : 'signup'); } },
         other() { logout(); auth = authInit(); go(ACC.list.length ? 'login' : 'signup'); },
+        guest() { beep('tap'); guestStart(); },
         terms() { go('terms'); }
       },
       after() { const b = app.querySelector('.ti-start'); if (b) b.focus({ preventScroll: true }); }
@@ -2392,6 +2434,7 @@
       <p class="err" id="auth-err" role="alert"></p>
       <button class="btn primary block" data-act="login">ログイン</button>
       <button class="btn ghost block" data-act="signup">${ICON.plus}新しいアカウントを作る</button>
+      ${me ? '' : `<button class="btn ghost block g-btn" data-act="guest">${ICON.user}ログインしないで使う（ゲスト）</button>`}
       <details class="help"><summary>パスワードを忘れたときは</summary><p>パスワードはこの端末の中に、もとにもどせない形で保存しているので、取り出すことができないよ。設定画面で書き出した<b>バックアップ</b>があれば、新しいアカウントを作って「バックアップから復元」すると記録をもどせるよ。</p></details>
     </div>`;
     return {
@@ -2401,6 +2444,7 @@
         keep(el) { auth.keep = el.checked; },
         pwkey(b, e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); H.login(); } },
         signup() { auth.err = ''; go('signup', {}, { replace: true }); },
+        guest() { guestStart(); },
         login() {
           const now = Date.now();
           if (auth.until > now) { authErr(`まちがいが続いたので、${Math.ceil((auth.until - now) / 1000)}秒待ってからためしてね`); return; }
@@ -2419,9 +2463,9 @@
     };
   }
   function signupScr() {
-    const first = !ACC.list.length;
+    const first = !ACC.list.length; const fromG = isGuest();
     const body = `<div class="auth">
-      ${fuwa(first ? 'はじめまして…まずはアカウントを作ろう…' : '新しいアカウントを作るよ…', 'smile', 'sm')}
+      ${fuwa(fromG ? 'ゲストの記録を、新しいアカウントに引きつぐよ…' : first ? 'はじめまして…まずはアカウントを作ろう…' : '新しいアカウントを作るよ…', 'smile', 'sm')}
       <label class="field"><span>アカウント名（ニックネーム・12文字まで）</span><input class="input" id="nm" data-in="anm" maxlength="12" autocomplete="username" value="${esc(auth.nm)}" aria-describedby="nm-help auth-err"></label>
       <p class="sub" id="nm-help" style="margin:-8px 2px 12px">本名や学校名は入れないでね</p>
       <label class="field"><span>パスワード（4文字以上）</span><input class="input" type="password" id="pw" maxlength="32" autocomplete="new-password"></label>
@@ -2429,8 +2473,9 @@
       <label class="check"><input type="checkbox" data-in="agree" ${auth.agree ? 'checked' : ''}><span><button type="button" class="linkish" data-act="terms">利用規約</button>を読んで同意する</span></label>
       <label class="check"><input type="checkbox" data-in="keep" ${auth.keep ? 'checked' : ''}><span>ログインしたままにする</span></label>
       <p class="err" id="auth-err" role="alert"></p>
-      <button class="btn primary block" data-act="create">アカウントを作る</button>
-      ${first ? '' : '<button class="btn ghost block" data-act="tologin">アカウントをもっている人はログイン</button>'}
+      <button class="btn primary block" data-act="create">${fromG ? 'アカウントを作って引きつぐ' : 'アカウントを作る'}</button>
+      ${first || fromG ? '' : '<button class="btn ghost block" data-act="tologin">アカウントをもっている人はログイン</button>'}
+      ${me ? '' : `<button class="btn ghost block g-btn" data-act="guest">${ICON.user}ログインしないで使う（ゲスト）</button>`}
       <p class="sub" style="margin:12px 2px 0">アカウントとパスワードは、この端末（ブラウザ）の中に保存されるよ。家族で1台を使うときは、1人1つずつ作ってね。</p>
     </div>`;
     return {
@@ -2441,6 +2486,7 @@
         keep(el) { auth.keep = el.checked; },
         terms() { go('terms'); },
         tologin() { go('login', {}, { replace: true }); },
+        guest() { guestStart(); },
         pwkey(b, e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); H.create(); } },
         create() {
           const nm = val('#nm').trim().replace(/\s+/g, ' '), pw = val('#pw'), pw2 = val('#pw2');
@@ -2453,6 +2499,7 @@
           const acc = { id: newId(), name: nm, salt, h: SG.pwHash(pw, salt), t, u: t };
           ACC.list.push(acc);
           const keep = auth.keep; auth = authInit();
+          if (fromG) { guestToAccount(acc, keep); beep('done'); toast('アカウントを作って、ゲストの記録を引きついだよ'); goIn(); return; }
           enterAccount(acc, keep); beep('done'); toast('アカウントを作ったよ'); goIn();
         }
       },
@@ -2462,14 +2509,14 @@
   const TERMS = [
     ['第1条（このアプリについて）', 'Study Go（以下「本アプリ」）は、中学生が教科の学習や勉強時間の記録をするためのアプリです。本アプリを使う人（以下「利用者」）は、この利用規約に同意したうえで本アプリを使ってください。'],
     ['第2条（利用のしかた）', '利用者が中学生など未成年のときは、保護者の方といっしょにこの規約を読み、同意を得てから使ってください。本アプリは無料で使えます。'],
-    ['第3条（アカウントとパスワード）', 'アカウントは、この端末（ブラウザ）の中で利用者を区別するためのものです。パスワードはもとにもどせない形で保存するため、忘れても取り出すことはできません。パスワードは自分で大切に管理し、ほかの人に教えないでください。このパスワードは、家族など同じ端末を使う人どうしで記録を分けるためのかんたんなしくみで、強い安全性を約束するものではありません。'],
+    ['第3条（アカウントとパスワード）', 'アカウントは、この端末（ブラウザ）の中で利用者を区別するためのものです。パスワードはもとにもどせない形で保存するため、忘れても取り出すことはできません。パスワードは自分で大切に管理し、ほかの人に教えないでください。このパスワードは、家族など同じ端末を使う人どうしで記録を分けるためのかんたんなしくみで、強い安全性を約束するものではありません。\nアカウントを作らずに「ゲスト」として使うこともできます。ゲストにはパスワードがないため、同じ端末を使う人ならだれでもゲストの記録を見たり変えたりできます。記録を守りたいときは、設定画面からアカウントを作って、ゲストの記録を引きついでください。'],
     ['第4条（データの保存）', '勉強の記録・タイマー・スケジュールなどのデータは、利用者の端末（ブラウザ）の中に保存されます。本アプリを Claude のアーティファクトとして開いたときは、ログインしている Claude のアカウント専用のクラウドにも保存されます。ブラウザのデータを消したり、端末をかえたりすると記録が消えることがあるので、設定画面からときどきバックアップを書き出してください。'],
     ['第5条（個人情報）', 'アカウント名やニックネームには、本名・住所・学校名・電話番号など、個人がわかる情報を入れないでください。本アプリは、利用者の個人情報を集めたり、広告に使ったりしません。'],
     ['第6条（禁止すること）', '次のことをしてはいけません。\n・ほかの人のアカウントに、ことわりなくログインすること\n・本アプリのしくみをこわしたり、ほかの人の利用をじゃましたりすること\n・法律や公序良俗に反すること'],
     ['第7条（問題と解説の内容）', '問題や解説は、正確になるように作っていますが、まちがいがふくまれることがあります。また、本アプリを使った結果として、テストや入試の点数や合格を約束するものではありません。わからないところは、教科書や学校・塾の先生にも確かめてください。'],
     ['第8条（責任について）', '本アプリを使ったこと、または使えなかったことによって生じた損害（データが消えたことをふくむ）について、本アプリの提供者は、法律で認められる範囲で責任を負いません。'],
     ['第9条（規約の変更）', 'この規約は、必要に応じて変更することがあります。変更したときは、本アプリの中でお知らせします。'],
-    ['附則', '2026年12月4日 制定']
+    ['附則', '2026年12月4日 制定\n2026年12月7日 改定（ゲストでの利用について追加）']
   ];
   function termsScr() {
     const body = `<section class="card terms">
@@ -2487,7 +2534,7 @@
   const SCREENS = { title: titleScr, login: loginScr, signup: signupScr, terms: termsScr, tutorial, home, study, understand, quiz: quizScreen, result, weak, weakUnit, timer, schedule, settings, profile: profileScr, exam: examScr, examIntro, examWarn, examRun, examResult };
   // 「ログインしたままにする」のアカウント、またはこのタブでログイン中のアカウントに自動で入る
   (function autoLogin() {
-    const id = ACC.keep || sesGet(); const a = id && accById(id);
+    const id = ACC.keep || sesGet(); const a = id && accFind(id);
     if (a) enterAccount(a, ACC.keep === a.id);
   })();
   render();
@@ -2496,7 +2543,7 @@
   SG.store.regLoadIdb().then(o => {
     if (!o || !regMerge(o)) return;
     SG.store.regSave(ACC);
-    if (!me) { const id = o.keep || sesGet(); const a = id && accById(id); if (a && cur.name === 'title') enterAccount(a, o.keep === a.id); }
+    if (!me) { const id = o.keep || sesGet(); const a = id && accFind(id); if (a && cur.name === 'title') enterAccount(a, o.keep === a.id); }
     if (OPEN.includes(cur.name)) render();
   }).catch(() => {});
   SG.store.persist();

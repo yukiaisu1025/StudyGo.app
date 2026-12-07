@@ -202,8 +202,9 @@
   };
 
   SG.EXAMS = (SG.EXAMS || []).concat([{
-    id: 'ja-mock-1', sub: 'ja', title: '私立公立高校入試対策問題（国語）', short: '入試対策（国語）',
+    id: 'ja-mock-1', sub: 'ja', cat: 'mock', title: '私立公立高校入試対策問題（国語）', short: '入試対策（国語）',
     min: 45, total: 100, parts: [P1, P2, P3, P4]
   }]);
-  SG.examJa = { kanaN, pickN, pickText, pickOK, rich, plain };
+  // 採点のしくみと、問題を書くための道具（公立高校入試問題の国語でも使う）
+  SG.examJa = { kanaN, pickN, pickText, pickOK, rich, plain, ks, pas, ol, note, ul, opt };
 })(SG);
