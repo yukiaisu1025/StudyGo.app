@@ -420,6 +420,9 @@
     ]
   };
 
+  // 公立高校入試問題（数学）でも同じ部品を使う
+  SG.examMaKit = { m, sys, V, g, nf, pt, ln, poly, tx, dot, fig, arrow, angMark, meet };
+
   const parts = [P1, P2, P3, P4, P5, P6, P7, P8].map((p, i) => Object.assign({ no: i + 1 }, p));
   SG.EXAMS = (SG.EXAMS || []).concat([{
     id: 'ma-mock-1', sub: 'ma', cat: 'mock', title: '私立公立高校入試対策問題（数学）', short: '入試対策（数学）',
