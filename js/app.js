@@ -3,7 +3,7 @@
   'use strict';
   const esc = SG.esc, fmt = SG.fmt, R = SG.rnd;
   const app = document.getElementById('app');
-  const VERSION = '1.4.0';
+  const VERSION = '1.5.0';
 
   // ================= icons =================
   const sv = (d, cls) => `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -1691,7 +1691,8 @@
 
   // ================= 入試対策テスト（中3だけ） =================
   // 決まった問題を大問の順に出す。45分・とちゅうの正誤は見せない・アプリから出たら終了（失格）
-  const EXAMS = SG.EXAMS || [];
+  // 入試対策 → 公立 の欄ごとに、英語・数学・国語の順にならべる
+  const EXAMS = (SG.EXAMS || []).map((ex, i) => ({ ex, i })).sort((a, b) => ((a.ex.cat === 'pub') - (b.ex.cat === 'pub')) || (({ en: 0, ma: 1, ja: 2 })[a.ex.sub] - ({ en: 0, ma: 1, ja: 2 })[b.ex.sub]) || a.i - b.i).map(x => x.ex);
   const XK = SG.EXAM_KANA || ['ア', 'イ', 'ウ', 'エ', 'オ', 'カ', 'キ'];
   const BAT_MIN = 0.5;
   const XREASON = { submit: '提出', time: '時間切れ', left: '失格' };
@@ -1714,7 +1715,7 @@
     else if (it.t === 'math') ok = SG.examMath.grade(it, a);
     else if (it.t === 'kana') { const J = SG.examJa; ok = it.bl.map((b, k) => { const w = J.kanaN((a || [])[k]); return !!w && b.acc.some(x => J.kanaN(x) === w); }); }
     else if (it.t === 'pick') ok = [SG.examJa.pickOK(it, a)];
-    else { const s = N.sent(a || ''); ok = [!!s && !!it.ok(s)]; }
+    else { const s = N.sent(a || ''); ok = [!!s && !!it.ok(s, String(a || ''))]; }
     const all = ok.every(Boolean);
     return { sc: it.full ? (all ? it.pt : 0) : ok.filter(Boolean).length * it.pt, max: exMax(it), ok, all };
   }
@@ -2236,7 +2237,7 @@
       const a = r.ans[y.key]; const g = exGrade(y.it, a);
       const showQ = ex.sub === 'ja' || (y.it.t === 'math' ? !/<svg|<table/.test(y.it.q) : y.it.t === 'slots' && ex.sub === 'ma' ? true : (y.it.t === 'choice' || y.it.t === 'text') && y.it.q.length < 220 && !/[ぁ-ん]{6}/.test(y.it.q.replace(/<[^>]+>/g, '')));
       const qtxt = showQ ? `<div class="xd-q">${y.it.q.replace(/\{\d\}/g, '（　　）')}</div>` : '';
-      return `<div class="xd ${g.sc === g.max ? 'ok' : g.sc > 0 ? 'mid' : 'ng'}"><div class="xd-h"><b>${esc(y.it.no)}</b><span class="tag ${g.sc === g.max ? 'ok' : g.sc > 0 ? 'warn' : 'ng'}">${g.sc} / ${g.max}点</span></div>${qtxt}<div class="xd-r"><span>あなたの答え</span><b>${exMine(y.it, a)}</b></div><div class="xd-r"><span>正解</span><b>${exRight(y.it)}</b></div><p class="xd-exp">${esc(y.it.exp)}</p></div>`;
+      return `<div class="xd ${g.sc === g.max ? 'ok' : g.sc > 0 ? 'mid' : 'ng'}"><div class="xd-h"><b>${esc(y.it.no)}</b><span class="tag ${g.sc === g.max ? 'ok' : g.sc > 0 ? 'warn' : 'ng'}">${g.sc} / ${g.max}点</span></div>${qtxt}<div class="xd-r"><span>あなたの答え</span><b>${exMine(y.it, a)}</b></div>${y.it.fb && exState(y.it, a) ? `<p class="xd-fb">${esc(y.it.fb(a))}</p>` : ''}<div class="xd-r"><span>正解</span><b>${exRight(y.it)}</b></div><p class="xd-exp">${esc(y.it.exp)}</p></div>`;
     }).join('')}`).join('') + `<p class="sub" style="margin:12px 2px">${ex.sub === 'ma' ? '※数学の答えは、約分や√の中をいちばん簡単にし、分母に√をふくまない形（展開・因数分解の問題はその形）で書いたときに正解になります。' : ex.sub === 'ja' ? '※抜き出す問題は、前後のかぎかっこ（「」）や句読点をふくめても、ふくめなくても正解になります。ひらがなで答える問題は、小さい「っ」「ゃ」や濁点（゛）まで正しく書いたときに正解になります。' : '※英文で答える問題は、正解の言い方に合っているかを自動で採点しています。表現が少しちがっても正しい場合があるので、先生にも確かめてみてください。'}</p>` : '';
     const body = `
       <section class="card xres${dq ? ' dq' : ''}">

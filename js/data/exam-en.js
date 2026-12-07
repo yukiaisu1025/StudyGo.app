@@ -252,5 +252,7 @@
     min: 45, total: 100, parts
   }];
   SG.examNorm = { norm, word, sent };
+  // 公立高校入試問題（英語）でも同じ部品を使う
+  SG.examEn = { K, ks, bx, pr, bk, ul, dlg, ol, note, frame, words };
   SG.EXAM_KANA = K;
 })(SG);
