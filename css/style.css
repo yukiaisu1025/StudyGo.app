@@ -943,6 +943,14 @@ main.xmain.kb-on.ka { padding-bottom: calc(350px + env(safe-area-inset-bottom));
 .xkb.k.j .xk.fn { font-family: var(--font); max-width: 96px; flex: 1.6; font-size: 14px; }
 .xkb.k.j .xk.k-clr { font-size: 12px; }
 .xf.kj { min-width: 130px; font-size: 19px; letter-spacing: .06em; }
+/* 化学式キーボード・数値キーボード（理科） */
+.xkb.k.j.ch .xk { font-family: var(--font); font-weight: 700; font-size: 21px; }
+.xkb.k.j.ch .xk.fn { font-size: 14px; }
+.xkb.k.j.ch .xk.k-clr { font-size: 12px; }
+.xf.kj.ch { letter-spacing: .02em; font-family: var(--font); }
+.xf.kj.ch sub, .xd sub { font-size: .68em; vertical-align: -0.25em; line-height: 0; }
+.xkb.m.d .xk { max-width: 84px; }
+.xkb.m.d .xk.k-ok { max-width: 200px; }
 .fig-svg .mcirc { fill: color-mix(in srgb, var(--ac) 45%, transparent); stroke: var(--ac); stroke-width: 1; }
 .fig-svg .mroute { fill: none; stroke: var(--ng); stroke-width: 1.6; stroke-dasharray: 5 3; stroke-linejoin: round; }
 .fig-svg .mroute1 { stroke: #d28e05; stroke-dasharray: 2 3; } .fig-svg .mroute2 { stroke: #338ced; stroke-dasharray: 8 3 2 3; }
@@ -1068,3 +1076,42 @@ main.xmain.kb-on.ka { padding-bottom: calc(350px + env(safe-area-inset-bottom));
 .fig-svg .so-rg { fill: color-mix(in srgb, var(--ac) 14%, transparent); stroke: var(--ac); stroke-width: 1.6; stroke-dasharray: 4 3; }
 .fig-svg .so-lb { fill: var(--tx); font-size: 11px; font-weight: 800; font-family: var(--font); text-anchor: middle; paint-order: stroke; stroke: color-mix(in srgb, var(--tx) 4%, var(--bg2)); stroke-width: 3px; stroke-linejoin: round; }
 .fig-svg .so-lb.sm { font-size: 9.5px; font-weight: 700; fill: var(--tx2); text-anchor: start; }
+
+/* ===== 公立高校入試問題（理科） ===== */
+.xfig .scl { stroke: var(--ac2); stroke-width: 2; fill: none; }
+.xfig .scl2 { stroke: var(--ng); stroke-width: 2; fill: none; }
+.xfig .scah { fill: currentColor; stroke: none; }
+.xfig .scr { stroke: var(--ng); stroke-width: 2; }
+.xfig .scah.scr { fill: var(--ng); stroke: none; }
+.xfig .scb { stroke: var(--ac2); stroke-width: 2; }
+.xfig .scah.scb { fill: var(--ac2); stroke: none; }
+.xfig .scbar { fill: color-mix(in srgb, var(--ac) 58%, var(--bg2)); stroke: none; }
+.xfig .scliq { fill: color-mix(in srgb, #338ced 14%, var(--bg2)); stroke: none; }
+.xfig .scbk { stroke: var(--tx2); stroke-width: 1.8; fill: none; }
+.xfig .scq { fill: none; stroke: var(--tx3); stroke-width: 1.4; stroke-dasharray: 4 3; }
+.xfig .scion { stroke: var(--tx2); stroke-width: 1; fill: var(--bg2); }
+.xfig .scion.h { fill: color-mix(in srgb, #e5484d 34%, var(--bg2)); }
+.xfig .scion.cl { fill: color-mix(in srgb, #00a888 34%, var(--bg2)); }
+.xfig .scion.na { fill: color-mix(in srgb, #d28e05 38%, var(--bg2)); }
+.xfig .scion.oh { fill: color-mix(in srgb, #338ced 38%, var(--bg2)); }
+.xfig .scion.w { fill: color-mix(in srgb, #338ced 12%, var(--bg2)); stroke-dasharray: 2 1.5; }
+.xfig text.sci { font-size: 7.4px; font-weight: 800; fill: var(--tx); }
+.xfig .scws { stroke: currentColor; stroke-width: 1.8; }
+.xfig .scwc { fill: var(--bg2); stroke: currentColor; stroke-width: 1.8; }
+.xfig .scwf { fill: currentColor; stroke: currentColor; stroke-width: 1.8; }
+.xfig .sccart { fill: var(--bg3); stroke: currentColor; stroke-width: 1.4; }
+.xfig .sctape { fill: color-mix(in srgb, #d28e05 12%, var(--bg2)); stroke: var(--tx2); stroke-width: 1; }
+.xfig .sccoil { stroke: #d28e05; stroke-width: 2.4; fill: none; }
+.xfig .scmag { stroke: var(--tx2); stroke-width: 1; }
+.xfig .scmag.n { fill: color-mix(in srgb, #e5484d 50%, var(--bg2)); }
+.xfig .scmag.s { fill: color-mix(in srgb, #338ced 50%, var(--bg2)); }
+.xfig .scemb { fill: color-mix(in srgb, #d28e05 22%, var(--bg2)); stroke: var(--tx2); stroke-width: 1.2; }
+.xfig .scbag { fill: color-mix(in srgb, #338ced 34%, var(--bg2)); stroke: var(--tx2); stroke-width: 1.2; stroke-dasharray: 4 3; }
+.xfig .scplate { stroke: var(--tx2); stroke-width: 1; }
+.xfig .scplate.zn { fill: #9aa4b1; }
+.xfig .scplate.cu { fill: #c87533; }
+.sc-sts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-top: 8px; }
+.sc-st { position: relative; text-align: center; }
+.sc-st b { display: block; font-size: 13px; font-weight: 900; color: var(--ac2); }
+.sc-st .xfig { margin: 2px auto 0; max-width: 64px; }
+.sotb.cu td:last-child { text-align: center; }
