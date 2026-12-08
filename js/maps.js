@@ -188,6 +188,14 @@
         Object.values(NP).forEach(([n, lo, la]) => { b += txt(pr.x(lo), pr.y(la), n, 'ft mname'); });
       }
     }
+    // 生産量などの円（主題図）: dots:[{at:[経度,緯度], r}]
+    (sp.dots || []).forEach(d => { b += `<circle cx="${r1(pr.x(d.at[0]))}" cy="${r1(pr.y(d.at[1]))}" r="${d.r}" class="mcirc"/>`; });
+    // 航路など: routes:[{k:'ア', pts:[[経度,緯度]…], at:[経度,緯度]（記号の位置）}]
+    (sp.routes || []).forEach((rt, ri) => {
+      b += `<path d="${rt.pts.map((p, i) => (i ? 'L' : 'M') + r1(pr.x(p[0])) + ',' + r1(pr.y(p[1]))).join('')}" class="mroute mroute${ri}"/>`;
+      if (rt.k) { const q = rt.at || rt.pts[rt.pts.length - 1]; const x = pr.x(q[0]), y = pr.y(q[1]); b += `<circle cx="${r1(x)}" cy="${r1(y)}" r="6.5" class="mmk mrk${ri}"/>` + txt(x, y + 0.5, rt.k, 'ft mmk-t'); }
+    });
+    (sp.pins || []).forEach(pn => { b += `<circle cx="${r1(pr.x(pn.at[0]))}" cy="${r1(pr.y(pn.at[1]))}" r="2.8" class="mdot"/>` + (pn.n ? txt(pr.x(pn.at[0]) + (pn.dx || 0), pr.y(pn.at[1]) + (pn.dy || -7), pn.n, 'ft mname') : ''); });
     // 記号（ア・イ…）
     (sp.marks || []).forEach(mk => {
       const [x, y] = spotXY(mk, pr);
@@ -402,5 +410,5 @@
 
   SG.fig.ext = Object.assign(SG.fig.ext || {}, { map, climate, symbol, sanken, timeline, sd, pyramid, lon: lonFig, bars });
   SG.fig.spots = spots;
-  SG.maps = { JREG, WNAME, SYMN, SK_ARROWS, SK_BOX, VIEW };
+  SG.maps = { JREG, WNAME, SYM, SYMN, SK_ARROWS, SK_BOX, VIEW };
 })(SG);

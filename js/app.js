@@ -3,7 +3,7 @@
   'use strict';
   const esc = SG.esc, fmt = SG.fmt, R = SG.rnd;
   const app = document.getElementById('app');
-  const VERSION = '1.5.0';
+  const VERSION = '1.6.0';
 
   // ================= icons =================
   const sv = (d, cls) => `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -1692,7 +1692,8 @@
   // ================= 入試対策テスト（中3だけ） =================
   // 決まった問題を大問の順に出す。45分・とちゅうの正誤は見せない・アプリから出たら終了（失格）
   // 入試対策 → 公立 の欄ごとに、英語・数学・国語の順にならべる
-  const EXAMS = (SG.EXAMS || []).map((ex, i) => ({ ex, i })).sort((a, b) => ((a.ex.cat === 'pub') - (b.ex.cat === 'pub')) || (({ en: 0, ma: 1, ja: 2 })[a.ex.sub] - ({ en: 0, ma: 1, ja: 2 })[b.ex.sub]) || a.i - b.i).map(x => x.ex);
+  const XORD = { en: 0, ma: 1, ja: 2, so: 3, sc: 4 };
+  const EXAMS = (SG.EXAMS || []).map((ex, i) => ({ ex, i })).sort((a, b) => ((a.ex.cat === 'pub') - (b.ex.cat === 'pub')) || ((XORD[a.ex.sub] - XORD[b.ex.sub])) || a.i - b.i).map(x => x.ex);
   const XK = SG.EXAM_KANA || ['ア', 'イ', 'ウ', 'エ', 'オ', 'カ', 'キ'];
   const BAT_MIN = 0.5;
   const XREASON = { submit: '提出', time: '時間切れ', left: '失格' };
@@ -1704,7 +1705,9 @@
   const exDur = ms => { const t = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(t / 60)}分${p2(t % 60)}秒`; };
   const exWhen = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${p2(d.getHours())}:${p2(d.getMinutes())}`; };
   function exItems(ex) { const out = []; ex.parts.forEach((p, pi) => p.items.forEach((it, ii) => out.push({ p, pi, it, ii, key: pi + '-' + ii }))); return out; }
-  const exUnits = it => (it.t === 'slots' ? it.sl.length : it.t === 'text' || it.t === 'math' || it.t === 'kana' ? it.bl.length : it.t === 'multi' ? it.n : 1);
+  const exUnits = it => (it.t === 'slots' ? it.sl.length : it.t === 'text' || it.t === 'math' || it.t === 'kana' || it.t === 'kj' ? it.bl.length : it.t === 'multi' ? it.n : 1);
+  // 漢字の答え：全角・半角や空白のちがいはそろえる
+  const kjN = s => String(s || '').normalize('NFKC').replace(/\s+/g, '');
   const exMax = it => (it.full ? it.pt : it.pt * exUnits(it));
   function exGrade(it, a) {
     const N = SG.examNorm; let ok;
@@ -1715,6 +1718,7 @@
     else if (it.t === 'math') ok = SG.examMath.grade(it, a);
     else if (it.t === 'kana') { const J = SG.examJa; ok = it.bl.map((b, k) => { const w = J.kanaN((a || [])[k]); return !!w && b.acc.some(x => J.kanaN(x) === w); }); }
     else if (it.t === 'pick') ok = [SG.examJa.pickOK(it, a)];
+    else if (it.t === 'kj') ok = it.bl.map((b, k) => { const w = kjN((a || [])[k]); return !!w && b.acc.some(x => kjN(x) === w); });
     else { const s = N.sent(a || ''); ok = [!!s && !!it.ok(s, String(a || ''))]; }
     const all = ok.every(Boolean);
     return { sc: it.full ? (all ? it.pt : 0) : ok.filter(Boolean).length * it.pt, max: exMax(it), ok, all };
@@ -2003,7 +2007,7 @@
           <li>必ず端末の充電が50%以上であること。</li>
         </ul>
       </section>
-      <section class="card tight xw-ex"><b>【${esc(ex.title)}】</b><div class="meta"><span class="tag">${ex.min}分</span><span class="tag">${ex.total}点満点</span><span class="tag">大問${ex.parts.length}</span></div><p class="sub">テスト中は、答えが合っているかは表示されません。最後に点数が出ます。${ex.sub === 'ma' ? '数学の答えは、アプリ内の数字キーボードで入力します。分数は 3/4 のように「/」を使い、約分や√の中はいちばん簡単な形にしてください。' : ex.sub === 'ja' ? '国語の答えは、記号を選ぶほか、読みや現代仮名遣いはアプリ内の五十音キーボードで入力し、本文から抜き出す問題は本文の文字をタップして選びます。' : '英語の答えは、アプリ内のキーボードで入力します。'}</p></section>
+      <section class="card tight xw-ex"><b>【${esc(ex.title)}】</b><div class="meta"><span class="tag">${ex.min}分</span><span class="tag">${ex.total}点満点</span><span class="tag">大問${ex.parts.length}</span></div><p class="sub">テスト中は、答えが合っているかは表示されません。最後に点数が出ます。${ex.sub === 'ma' ? '数学の答えは、アプリ内の数字キーボードで入力します。分数は 3/4 のように「/」を使い、約分や√の中はいちばん簡単な形にしてください。' : ex.sub === 'ja' ? '国語の答えは、記号を選ぶほか、読みや現代仮名遣いはアプリ内の五十音キーボードで入力し、本文から抜き出す問題は本文の文字をタップして選びます。' : ex.sub === 'so' ? '社会の答えは、記号を選ぶほか、語句はアプリ内の漢字キーボード（その問題で使う字の候補から選ぶ）や五十音キーボードで入力します。' : '英語の答えは、アプリ内のキーボードで入力します。'}</p></section>
       ${bat}
       <button class="btn primary block xstart" data-act="start" ${batOk ? '' : 'disabled'}>${ICON.play}理解して始めます</button>
       <button class="btn ghost block" data-act="back" style="margin-top:8px">やめる</button>`;
@@ -2045,6 +2049,11 @@
     return c;
   }
   function kbHtml() {
+    if (xu.kb && xu.kb.kj) {
+      const tiles = xu.kb.pool.map(k => `<button class="xk" data-act="xKey" data-v="${esc(k)}" aria-label="${esc(k)}">${esc(k)}</button>`);
+      const rows = []; for (let i = 0; i < tiles.length; i += 6) rows.push(tiles.slice(i, i + 6));
+      return `<div class="xkb k j" role="group" aria-label="アプリ内の漢字キーボード"><div class="xkb-bar"><span>漢字を順番にタップ（この問題で使う字の候補だけが出ます）</span></div>${rows.map(r => `<div class="xkb-r">${r.join('')}</div>`).join('')}<div class="xkb-r"><button class="xk fn k-clr" data-act="xKey" data-v="CLR" aria-label="全部消す">全部消す</button><button class="xk fn k-bs" data-act="xKey" data-v="BS" aria-label="1文字消す">⌫</button><button class="xk fn k-ok" data-act="xKey" data-v="OK" aria-label="入力を終える">完了</button></div></div>`;
+    }
     if (xu.kb && xu.kb.ka) {
       const key = k => { if (!k) return '<span class="xk gap" aria-hidden="true"></span>'; const fn = KLAB[k]; return `<button class="xk${fn ? ' fn k-' + k.toLowerCase() : ''}" data-act="xKey" data-v="${esc(k)}" aria-label="${esc(KARIA[k] || k)}">${esc(fn || k)}</button>`; };
       return `<div class="xkb k" role="group" aria-label="アプリ内のひらがなキーボード"><div class="xkb-bar"><span>ひらがなを入力（゛゜小 は直前の文字を変える）・予測変換は出ません</span></div>${KBK.map(r => `<div class="xkb-r">${r.map(key).join('')}</div>`).join('')}</div>`;
@@ -2059,8 +2068,11 @@
   }
   const xfInner = (val, hint, on) => `${val ? `<span class="xv">${esc(val)}</span>` : hint ? `<span class="ph">${esc(hint)}…</span>` : (on ? '' : '<span class="ph">タップして入力</span>')}${on ? '<i class="caret" aria-hidden="true"></i>' : ''}`;
   const mInner = (val, on) => `${val ? `<span class="xv">${SG.examMath.html(val)}</span>` : (on ? '' : '<span class="ph">入力</span>')}${on ? '<i class="caret" aria-hidden="true"></i>' : ''}`;
-  const kInner = (val, on) => `${val ? `<span class="xv">${esc(val)}</span>` : (on ? '' : '<span class="ph">ひらがな</span>')}${on ? '<i class="caret" aria-hidden="true"></i>' : ''}`;
-  const kFieldHtml = (k, val, on) => `<button class="xf ka${on ? ' on' : ''}${val ? '' : ' empty'}" data-act="xField" data-k="${k}" aria-label="解答欄 ${k + 1}">${kInner(val, on)}</button>`;
+  const toKata = s => String(s || '').replace(/[ぁ-ゖ]/g, c => String.fromCharCode(c.charCodeAt(0) + 0x60));
+  const kInner = (val, on, kata) => `${val ? `<span class="xv">${esc(kata ? toKata(val) : val)}</span>` : (on ? '' : `<span class="ph">${kata ? 'カタカナ' : 'ひらがな'}</span>`)}${on ? '<i class="caret" aria-hidden="true"></i>' : ''}`;
+  const kFieldHtml = (k, val, on, kata) => `<button class="xf ka${on ? ' on' : ''}${val ? '' : ' empty'}" data-act="xField" data-k="${k}" aria-label="解答欄 ${k + 1}">${kInner(val, on, kata)}</button>`;
+  const jInner = (val, on) => `${val ? `<span class="xv">${esc(val)}</span>` : (on ? '' : '<span class="ph">漢字</span>')}${on ? '<i class="caret" aria-hidden="true"></i>' : ''}`;
+  const jFieldHtml = (k, val, on) => `<button class="xf ka kj${on ? ' on' : ''}${val ? '' : ' empty'}" data-act="xField" data-k="${k}" aria-label="解答欄 ${k + 1}">${jInner(val, on)}</button>`;
   // 抜き出し：本文の文字を1つずつタップできるようにする（はじめ → おわり の順に2回タップ）
   function pickHtml(it, a) {
     const sel = a || []; const s0 = sel.length ? Math.min(sel[0], sel[sel.length - 1]) : -1; const s1 = sel.length >= 2 ? Math.max(sel[0], sel[1]) : -1;
@@ -2083,7 +2095,8 @@
     if (it.t === 'slots') return `${no}<div class="xqt">${it.q}</div><div class="xslots">${it.sl.map((s, k) => `<div class="xslot"><div class="xsl-l">${esc(s.l)}</div><div class="xsl-o${s.o.some(o => o.length > 2) ? ' wide' : ''}">${s.o.map((o, j) => { const on = !!a && a[k] === j; return `<button class="xsb${on ? ' on' : ''}" data-act="xSlot" data-s="${k}" data-v="${j}" aria-pressed="${on}">${esc(o)}</button>`; }).join('')}</div></div>`).join('')}</div>`;
     if (it.t === 'text') { let q = it.q; it.bl.forEach((b, k) => { q = q.replace(`{${k + 1}}`, fieldHtml(k, (a || [])[k] || '', b.h, false, kb === k)); }); return `${no}<div class="xqt xfill">${q}</div>`; }
     if (it.t === 'math') { let f = it.f || '{1}'; it.bl.forEach((b, k) => { f = f.replace(`{${k + 1}}`, mFieldHtml(k, (a || [])[k] || '', kb === k)); }); return `${no}<div class="xqt">${it.q}</div><div class="xma"><span class="xma-l">答</span><span class="xma-f">${f}</span></div>${it.hint ? `<p class="xsel">${esc(it.hint)}</p>` : ''}`; }
-    if (it.t === 'kana') { let f = it.f || '{1}'; it.bl.forEach((b, k) => { f = f.replace(`{${k + 1}}`, kFieldHtml(k, (a || [])[k] || '', kb === k)); }); return `${no}<div class="xqt">${it.q}</div><div class="xma ka"><span class="xma-l">答</span><span class="xma-f">${f}</span></div><p class="xsel">ひらがなは、下に出る五十音キーボードで入力します（゛゜小 は直前の文字を変えます）</p>`; }
+    if (it.t === 'kana') { let f = it.f || '{1}'; it.bl.forEach((b, k) => { f = f.replace(`{${k + 1}}`, kFieldHtml(k, (a || [])[k] || '', kb === k, it.kata)); }); return `${no}<div class="xqt">${it.q}</div><div class="xma ka"><span class="xma-l">答</span><span class="xma-f">${f}</span></div><p class="xsel">${it.kata ? 'カタカナは、下に出る五十音キーボードで入力します（自動でカタカナになります。のばす音は「ー」）' : 'ひらがなは、下に出る五十音キーボードで入力します（゛゜小 は直前の文字を変えます）'}</p>`; }
+    if (it.t === 'kj') { let f = it.f || '{1}'; it.bl.forEach((b, k) => { f = f.replace(`{${k + 1}}`, jFieldHtml(k, (a || [])[k] || '', kb === k)); }); return `${no}<div class="xqt">${it.q}</div><div class="xma ka kj"><span class="xma-l">答</span><span class="xma-f">${f}</span></div><p class="xsel">漢字は、下に出る漢字のキーボードから1字ずつ選んで入力します</p>`; }
     if (it.t === 'pick') return `${no}<div class="xqt">${it.q}</div>${pickHtml(it, a)}`;
     if (it.t === 'multi') { const sel = a || []; return `${no}<div class="xqt">${it.q}</div><p class="xsel">${it.n}つ選びなさい（選択中 ${sel.length} / ${it.n}）</p><div class="xch">${it.ch.map((c, k) => { const on = sel.includes(k); return `<button class="xop${on ? ' on' : ''}" data-act="xMulti" data-v="${k}" aria-pressed="${on}"><b>${XK[k]}</b><span>${c}</span></button>`; }).join('')}</div>`; }
     return `${no}<div class="xqt">${it.q}</div>${fieldHtml(-1, a || '', '', true, kb === -1)}<p class="xsel">英文は下のアプリ内キーボードで入力します（大文字は ⇧）</p>`;
@@ -2111,12 +2124,12 @@
     const setAns = v => { c.ans[x.key] = v; exSaveSoon(); };
     const move = j => { if (j < 0 || j >= items.length) return; c.i = j; xu.kb = null; xu.list = false; exSaveSoon(); render(); window.scrollTo(0, 0); };
     return {
-      html: top + `<main class="no-nav xmain${xu.kb ? ' kb-on' + (xu.kb.ka ? ' ka' : '') : ''}">${main}</main>` + foot + (xu.kb ? kbHtml() : ''), docTitle: '入試テスト',
+      html: top + `<main class="no-nav xmain${xu.kb ? ' kb-on' + (xu.kb.ka || xu.kb.kj ? ' ka' : '') : ''}">${main}</main>` + foot + (xu.kb ? kbHtml() : ''), docTitle: '入試テスト',
       h: {
         xPick(b) { setAns(+b.dataset.v); render(); },
         xSlot(b) { const arr = (c.ans[x.key] || []).slice(); const k = +b.dataset.s, v = +b.dataset.v; arr[k] = arr[k] === v ? null : v; setAns(arr); render(); },
         xMulti(b) { const v = +b.dataset.v; let arr = (c.ans[x.key] || []).slice(); if (arr.includes(v)) arr = arr.filter(y => y !== v); else { if (arr.length >= x.it.n) { toast(`${x.it.n}つまで選べます。ほかを選ぶときは、選んだものをもう一度タップして外してね`); return; } arr.push(v); } setAns(arr); render(); },
-        xField(b) { xu.kb = { key: x.key, k: +b.dataset.k, m: x.it.t === 'math', ka: x.it.t === 'kana' }; xu.focus = true; if (xu.kb.m) xu.shift = false; render(); },
+        xField(b) { const k = +b.dataset.k; xu.kb = { key: x.key, k, m: x.it.t === 'math', ka: x.it.t === 'kana', kata: !!x.it.kata, kj: x.it.t === 'kj', pool: x.it.t === 'kj' ? Array.from(x.it.bl[k].pool) : null }; xu.focus = true; if (xu.kb.m) xu.shift = false; render(); },
         xChar(b) { const v = +b.dataset.v; const sel = c.ans[x.key] || []; setAns(sel.length === 1 ? [Math.min(sel[0], v), Math.max(sel[0], v)] : [v]); render(); },
         xPickClr() { setAns([]); render(); },
         xKey(b) { exKey(b.dataset.v); },
@@ -2153,8 +2166,10 @@
     if (v === 'SH') { xu.shift = !xu.shift; kbRefresh(); return; }
     if (v === 'NUM' || v === 'ABC') { xu.num = v === 'NUM'; kbRefresh(); return; }
     let s = f.k < 0 ? String(c.ans[f.key] || '') : String((c.ans[f.key] || [])[f.k] || '');
-    if (v === 'BS') s = s.slice(0, -1);
+    if (v === 'BS') s = Array.from(s).slice(0, -1).join('');
+    else if (v === 'CLR') { if (!s) return; s = ''; }
     else if (v === 'SP') { if (!s || / $/.test(s)) return; s += ' '; }
+    else if (f.kj) { if (!f.pool.includes(v)) return; s += v; }
     else if (f.ka) {
       if (v === 'SM' || v === 'DK' || v === 'HD') { const ch = s.slice(-1); const nx = ch ? kanaMod(ch, v) : ch; if (!ch || nx === ch) return; s = s.slice(0, -1) + nx; }
       else { if (!/^[ぁ-んー]$/.test(v)) return; s += v; }
@@ -2165,7 +2180,7 @@
     if (f.k < 0) c.ans[f.key] = s; else { const arr = (c.ans[f.key] || []).slice(); arr[f.k] = s; c.ans[f.key] = arr; }
     exSaveSoon();
     const el = app.querySelector(`.xf[data-k="${f.k}"]`);
-    if (el) { el.innerHTML = f.m ? mInner(s, true) : f.ka ? kInner(s, true) : xfInner(s, f.k >= 0 && x.it.bl ? x.it.bl[f.k].h : '', true); el.classList.toggle('empty', !s); }
+    if (el) { el.innerHTML = f.m ? mInner(s, true) : f.ka ? kInner(s, true, f.kata) : f.kj ? jInner(s, true) : xfInner(s, f.k >= 0 && x.it.bl ? x.it.bl[f.k].h : '', true); el.classList.toggle('empty', !s); }
     kbRefresh();
   }
   function kbRefresh() { const kb = app.querySelector('.xkb'); if (kb && xu && xu.kb) kb.outerHTML = kbHtml(); exPad(); }
@@ -2201,7 +2216,8 @@
   });
 
   // ---------- 結果 ----------
-  const exKanaShow = (it, vals) => (it.f || '{1}').replace(/<br>/g, '　').replace(/\{(\d)\}/g, (m, d) => esc((vals || [])[d - 1] || '—'));
+  const exKanaShow = (it, vals) => (it.f || '{1}').replace(/<br>/g, '　').replace(/\{(\d)\}/g, (m, d) => { const v = (vals || [])[d - 1]; return v ? esc(it.kata ? toKata(v) : v) : '—'; });
+  const exKjAlt = it => { const alt = []; it.bl.forEach(b => b.acc.slice(1).forEach(x => alt.push(`「${esc(x)}」`))); return alt.length ? `<small class="xd-alt">（${alt.join('・')}も正解）</small>` : ''; };
   const exRight = it => {
     if (it.t === 'choice') return `${XK[it.a]}　${it.ch[it.a]}`;
     if (it.t === 'slots') return it.sl.map((s, k) => `${esc(s.l)} ${esc(s.o[it.a[k]])}`).join('　');
@@ -2209,6 +2225,7 @@
     if (it.t === 'multi') return it.a.map(k => XK[k]).join('・');
     if (it.t === 'math') return SG.examMath.show(it, it.bl.map(b => b.a)) + (it.set ? '<small class="xd-alt">（順番はちがっても正解）</small>' : '');
     if (it.t === 'kana') return exKanaShow(it, it.bl.map(b => b.acc[0]));
+    if (it.t === 'kj') return exKanaShow(it, it.bl.map(b => b.acc[0])) + exKjAlt(it);
     if (it.t === 'pick') return `「${esc(it.acc[0])}」${it.acc.length > 1 ? `<small class="xd-alt">（${it.acc.slice(1).map(t => `「${esc(t)}」`).join('・')}も正解）</small>` : ''}`;
     return `${esc(it.model)}（例）`;
   };
@@ -2220,7 +2237,7 @@
     if (it.t === 'text') return it.bl.map((b, k) => esc((a || [])[k] || '—')).join(' / ');
     if (it.t === 'multi') return a.map(k => XK[k]).join('・');
     if (it.t === 'math') return SG.examMath.show(it, a);
-    if (it.t === 'kana') return exKanaShow(it, a);
+    if (it.t === 'kana' || it.t === 'kj') return exKanaShow(it, a);
     if (it.t === 'pick') return exState(it, a) === 2 ? `「${esc(SG.examJa.pickText(it, a).replace(/\n/g, ''))}」` : '<span class="xd-none">はじめの文字だけ選んでいます</span>';
     return esc(a);
   };
@@ -2235,10 +2252,10 @@
         : r.sc >= 80 ? `${r.sc}点！すごい…！この調子で本番もいけるよ…` : r.sc >= 60 ? `${r.sc}点…あと少し！まちがえたところを解説で見直そう…` : `${r.sc}点…。解説を読んで、もう一度挑戦しよう…`;
     const detail = xr.open ? ex.parts.map((pp, pi) => `<div class="sec-title">大問${pp.no}　${esc(pp.title)}</div>${items.filter(y => y.pi === pi).map(y => {
       const a = r.ans[y.key]; const g = exGrade(y.it, a);
-      const showQ = ex.sub === 'ja' || (y.it.t === 'math' ? !/<svg|<table/.test(y.it.q) : y.it.t === 'slots' && ex.sub === 'ma' ? true : (y.it.t === 'choice' || y.it.t === 'text') && y.it.q.length < 220 && !/[ぁ-ん]{6}/.test(y.it.q.replace(/<[^>]+>/g, '')));
+      const showQ = ex.sub === 'ja' || (ex.sub === 'so' ? !/<svg|<table/.test(y.it.q) && y.it.q.replace(/<[^>]+>/g, '').length < 260 : y.it.t === 'math' ? !/<svg|<table/.test(y.it.q) : y.it.t === 'slots' && ex.sub === 'ma' ? true : (y.it.t === 'choice' || y.it.t === 'text') && y.it.q.length < 220 && !/[ぁ-ん]{6}/.test(y.it.q.replace(/<[^>]+>/g, '')));
       const qtxt = showQ ? `<div class="xd-q">${y.it.q.replace(/\{\d\}/g, '（　　）')}</div>` : '';
       return `<div class="xd ${g.sc === g.max ? 'ok' : g.sc > 0 ? 'mid' : 'ng'}"><div class="xd-h"><b>${esc(y.it.no)}</b><span class="tag ${g.sc === g.max ? 'ok' : g.sc > 0 ? 'warn' : 'ng'}">${g.sc} / ${g.max}点</span></div>${qtxt}<div class="xd-r"><span>あなたの答え</span><b>${exMine(y.it, a)}</b></div>${y.it.fb && exState(y.it, a) ? `<p class="xd-fb">${esc(y.it.fb(a))}</p>` : ''}<div class="xd-r"><span>正解</span><b>${exRight(y.it)}</b></div><p class="xd-exp">${esc(y.it.exp)}</p></div>`;
-    }).join('')}`).join('') + `<p class="sub" style="margin:12px 2px">${ex.sub === 'ma' ? '※数学の答えは、約分や√の中をいちばん簡単にし、分母に√をふくまない形（展開・因数分解の問題はその形）で書いたときに正解になります。' : ex.sub === 'ja' ? '※抜き出す問題は、前後のかぎかっこ（「」）や句読点をふくめても、ふくめなくても正解になります。ひらがなで答える問題は、小さい「っ」「ゃ」や濁点（゛）まで正しく書いたときに正解になります。' : '※英文で答える問題は、正解の言い方に合っているかを自動で採点しています。表現が少しちがっても正しい場合があるので、先生にも確かめてみてください。'}</p>` : '';
+    }).join('')}`).join('') + `<p class="sub" style="margin:12px 2px">${ex.sub === 'ma' ? '※数学の答えは、約分や√の中をいちばん簡単にし、分母に√をふくまない形（展開・因数分解の問題はその形）で書いたときに正解になります。' : ex.sub === 'ja' ? '※抜き出す問題は、前後のかぎかっこ（「」）や句読点をふくめても、ふくめなくても正解になります。ひらがなで答える問題は、小さい「っ」「ゃ」や濁点（゛）まで正しく書いたときに正解になります。' : ex.sub === 'so' ? '※語句を書く問題は、漢字（指定があるときはひらがな・カタカナ）まで正しく書いたときに正解になります。記号を並べる問題や「組み合わせ」の問題は、ぜんぶ合っているときに正解になります（空らんごとに点がある問題をのぞく）。' : '※英文で答える問題は、正解の言い方に合っているかを自動で採点しています。表現が少しちがっても正しい場合があるので、先生にも確かめてみてください。'}</p>` : '';
     const body = `
       <section class="card xres${dq ? ' dq' : ''}">
         ${dq ? '<div class="xdq">失格</div>' : ''}
