@@ -110,8 +110,12 @@
     const ft = f ? FEAT[f] : null;
     // 公立は特色ある学科・コースなら3教科、それ以外と高専は5教科。私立はコースや入試の種類で変わる
     const subj = k === 'pri' ? null : (k === 'pub' && ft ? 3 : 5);
-    return { id, k, band, n, d, v: [lo, hi], f: ft ? { d: ft[0], t: ft[1] } : null, subj, note: note || '' };
+    return { id, pref: 'nara', k, band, n, d, v: [lo, hi], f: ft ? { d: ft[0], t: ft[1] } : null, subj, plus: '', memo: '', note: note || '' };
   });
 
-  SG.SCHOOLS = { pref: 'nara', prefName: '奈良県', bands: BANDS, list };
+  (SG.SCHOOL_PREFS = SG.SCHOOL_PREFS || []).push({
+    id: 'nara', name: '奈良県', short: '奈良', bands: BANDS,
+    rule: '奈良県の公立高校は、特色ある学科・コースが3教科（国・数・英）、それ以外は5教科（国・数・英・理・社）です。高専は5教科です。',
+    list
+  });
 })(SG);

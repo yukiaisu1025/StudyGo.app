@@ -1804,18 +1804,26 @@
   const XCATS = [{ id: 'mock', t: '私立・公立 入試対策' }, { id: 'pub', t: '公立高校入試問題' }];
   const latestOf = id => { const rs = S.exam.res.filter(r => r.id === id && r.reason !== 'left'); return rs.length ? rs[rs.length - 1] : null; };
 
-  // ---------- 志望校（第1〜第3志望・いまは奈良県だけ。この先作るGo模試でも使う） ----------
-  const SCH_LIST = () => (SG.SCHOOLS ? SG.SCHOOLS.list : []);
-  const schById = id => SCH_LIST().find(s => s.id === id) || null;
+  // ---------- 志望校（第1〜第3志望・奈良県と大阪府。この先作るGo模試でも使う） ----------
+  // 府県ごとのデータは js/data/schools-*.js（SG.SCHOOL_PREFS に入る）
+  const PREFS = SG.SCHOOL_PREFS || [];
+  const prefById = id => PREFS.find(p => p.id === id) || PREFS[0] || null;
+  const PREF_TXT = PREFS.map(p => p.short).join('・');
+  let schAll = null, schMap = null;
+  const SCH_LIST = () => schAll || (schAll = PREFS.flatMap(p => p.list));
+  const schById = id => { if (!schMap) { schMap = new Map(); SCH_LIST().forEach(s => schMap.set(s.id, s)); } return (id && schMap.get(id)) || null; };
   const schIds = () => { const a = Array.isArray(S.exam.schools) ? S.exam.schools : []; return [0, 1, 2].map(i => (schById(a[i]) ? a[i] : null)); };
   const mySchools = () => schIds().map(schById);
   const schDev = s => s.v[1]; // 目標は高いほうの偏差値で考える
   const schDevTxt = s => (s.v[0] === s.v[1] ? String(s.v[0]) : `${s.v[0]}〜${s.v[1]}`);
   const schName = s => s.n + (s.d ? ' ' + s.d : '');
   const schLabel = s => `${schName(s)}（${schDevTxt(s)}）`;
-  const SCH_KIND = { pub: '公立', kosen: '高専', pri: '私立' };
-  const SUBJ_TXT = { 3: '3教科（国・数・英）', 5: '5教科（国・数・英・理・社）' };
-  const schSubjTag = s => (s.subj ? `<span class="tag xs-t${s.subj}">${s.subj}教科</span>` : '');
+  const SCH_KIND = { pub: '公立', nat: '国立', kosen: '高専', pri: '私立' };
+  const SUBJ_TXT = { 3: '3教科（国・数・英）', 4: '4教科（国・数・英・理）', 5: '5教科（国・数・英・理・社）' };
+  const PLUS_TXT = { '実技検査': '実技', '面接': '面接' };
+  const schSubjTag = s => (s.subj ? `<span class="tag xs-t${s.subj}">${s.subj}教科</span>${s.plus ? `<span class="tag xs-pl">＋${PLUS_TXT[s.plus] || s.plus}</span>` : ''}` : '');
+  // 入試の教科の説明（実技・面接があるときは、それもつける）
+  const schSubjLong = s => (s.subj ? SUBJ_TXT[s.subj] + (s.plus ? `＋${s.plus}` : '') : s.k === 'pri' ? 'コースや入試の種類でちがいます（学校の募集要項で確認）' : '学校の募集要項で確認してください');
   const schKindTag = s => `<span class="tag xs-k ${s.k}">${SCH_KIND[s.k]}</span>`;
   const RANK_TXT = ['第1志望', '第2志望', '第3志望'];
   // 公立（高専をふくむ）が2校以上 → 公立高校入試問題、私立が2校以上 → 私立・公立 入試対策 をおすすめ
@@ -1861,7 +1869,7 @@
           <input type="range" class="xi-range" min="${GOAL_MIN}" max="${GOAL_MAX}" step="1" value="${xi.goal}" data-in="xiGoal" aria-label="志望校の偏差値">
           <div class="xi-scale" aria-hidden="true"><span>${GOAL_MIN}</span><span>50</span><span>${GOAL_MAX}</span></div>
           ${s1 ? `<p class="xi-sch">${ICON.medal}<span>第1志望：<b>${esc(schLabel(s1))}</b></span></p>` : ''}
-          <button class="btn sm xi-schbtn" data-act="xiSch">${ICON.school}${s1 ? '第1志望校を変える' : '奈良県の高校から選ぶ'}</button>
+          <button class="btn sm xi-schbtn" data-act="xiSch">${ICON.school}${s1 ? '第1志望校を変える' : `高校名から選ぶ（${PREF_TXT}）`}</button>
           ${fw(s1 ? '数字を動かして、目標を高くしてもいいよ…' : 'わからないときは、先生に聞いてみよう…', 'question', true)}
         </div>`;
     } else if (st === 1) {
@@ -1997,7 +2005,7 @@
     const slotHtml = (s, i) => (s
       ? `<button class="xs-slot" data-act="sch" data-slot="${i}" aria-label="${RANK_TXT[i]}：${esc(schLabel(s))}。タップして変える">
           <span class="xs-rk r${i + 1}">${i + 1}</span>
-          <span class="xs-sm"><small class="xs-rt">${RANK_TXT[i]}</small><b>${esc(s.n)}</b><span class="xs-tags">${s.d ? `<span class="xs-d">${esc(s.d)}</span>` : ''}${schKindTag(s)}${schSubjTag(s)}</span></span>
+          <span class="xs-sm"><small class="xs-rt">${RANK_TXT[i]}・${prefById(s.pref).short}</small><b>${esc(s.n)}</b><span class="xs-tags">${s.d ? `<span class="xs-d">${esc(s.d)}</span>` : ''}${schKindTag(s)}${schSubjTag(s)}</span></span>
           <span class="xs-dv${s.v[0] !== s.v[1] ? ' rg' : ''}"><b>${schDevTxt(s)}</b><small>偏差値</small></span>
         </button>`
       : `<button class="xs-slot empty" data-act="sch" data-slot="${i}">
@@ -2025,7 +2033,7 @@
         <p class="xg-foot">平均55点 ＝ 偏差値50・偏差値1 ＝ 1.5点で計算（偏差値に幅があるときは高いほう）</p>`;
     const recHtml = rec ? `<div class="xs-rec"><span class="xs-rec-ic">${ICON.spark}</span><div class="grow"><small>志望校に${rec.k}が${rec.n}校</small><b>【${CAT_T[rec.cat]}】がおすすめ！</b></div><button class="btn sm primary" data-act="toCat" data-c="${rec.cat}">見る</button></div>` : '';
     const goalCard = `<section class="card xsch">
-        <div class="xs-head"><span class="xg-ic">${ICON.school}</span><div class="grow"><b>志望校</b><small>第1〜第3志望まで登録できます</small></div><span class="tag ac">奈良県</span></div>
+        <div class="xs-head"><span class="xg-ic">${ICON.school}</span><div class="grow"><b>志望校</b><small>第1〜第3志望まで登録できます</small></div><span class="tag ac">${PREF_TXT}</span></div>
         <div class="xs-slots">${schs.map(slotHtml).join('')}</div>
         ${mapHtml}
         ${goalHtml}
@@ -2039,10 +2047,11 @@
       <section class="card tight xs-info">${regs.map(({ x, i }) => `<div class="xs-ir"><span class="xs-rk r${i + 1}">${i + 1}</span><div class="xs-im">
           <b>${esc(schLabel(x))}</b>
           ${x.f ? `<p class="xs-fe"><span class="tag xs-f">特色</span><span><b>${esc(x.f.d)}</b>：${esc(x.f.t)}</span></p>` : ''}
-          <p class="xs-sj">${ICON.pen}<span>入試の教科：${x.subj ? SUBJ_TXT[x.subj] : 'コースや入試の種類でちがいます（学校の募集要項で確認）'}</span></p>
+          <p class="xs-sj">${ICON.pen}<span>入試の教科：${schSubjLong(x)}</span></p>
+          ${x.subj && x.memo ? `<p class="xs-mm">${esc(x.memo)}</p>` : ''}
           ${x.note ? `<p class="xs-nt">※${esc(x.note)}</p>` : ''}
         </div></div>`).join('')}
-        <p class="xs-rule">奈良県の公立高校は、特色ある学科・コースが3教科（国・数・英）、それ以外は5教科（国・数・英・理・社）です。</p>
+        ${[...new Set(regs.map(({ x }) => x.pref))].map(id => `<p class="xs-rule">${esc(prefById(id).rule)}</p>`).join('')}
       </section>` : '';
     const xCard = ex => {
         const rs = res.filter(r => r.id === ex.id); const ok = rs.filter(r => r.reason !== 'left');
@@ -2077,46 +2086,62 @@
     };
   }
 
-  // ---------- 志望校をえらぶ（いまは奈良県だけ） ----------
-  const xsF = { kind: 'pub', q: '' };
+  // ---------- 志望校をえらぶ（府県 → 公立・私立 → 偏差値の帯。名前でもさがせる） ----------
+  const xsF = { pref: '', kind: 'pub', q: '' };
   function examSchool(p) {
-    if (!isG3() || !SG.SCHOOLS) return examScr();
+    if (!isG3() || !SCH_LIST().length) return examScr();
     p = p || {};
     const slot = Math.max(0, Math.min(2, p.slot | 0));
     const ids = schIds(); const curS = schById(ids[slot]);
-    if (!p.init) { p.init = 1; xsF.q = ''; xsF.kind = curS && curS.k === 'pri' ? 'pri' : 'pub'; }
+    if (!p.init) {
+      p.init = 1; xsF.q = '';
+      const base = curS || mySchools().find(Boolean);
+      xsF.pref = prefById(base ? base.pref : '').id;
+      xsF.kind = curS && curS.k === 'pri' ? 'pri' : 'pub';
+    }
     const kindOf = s => (s.k === 'pri' ? 'pri' : 'pub');
-    const strip = t => t.replace(/[\s　]/g, '');
+    const kindName = (pf, k) => (k === 'pri' ? '私立' : pf.list.some(s => s.k === 'nat') ? '国公立・高専' : '公立・高専');
+    const strip = t => t.replace(/[\s　]/g, '').toLowerCase();
     const row = s => {
       const at = ids.indexOf(s.id); const mine = at === slot; const other = at >= 0 && !mine;
       return `<button class="xs-row${mine ? ' on' : ''}${other ? ' taken' : ''}" data-act="pick" data-id="${s.id}"${other ? ' disabled' : ''} aria-label="${esc(schLabel(s))}${other ? `（${RANK_TXT[at]}に登録ずみ）` : ''}">
-          <span class="xs-rn"><b>${esc(s.n)}</b>${s.d ? `<small>${esc(s.d)}</small>` : ''}<span class="xs-tags">${s.k === 'kosen' ? schKindTag(s) : ''}${schSubjTag(s)}${s.f ? '<span class="tag xs-f">特色</span>' : ''}${other ? `<span class="tag">${RANK_TXT[at]}</span>` : ''}${mine ? `<span class="tag ok">${RANK_TXT[slot]}</span>` : ''}</span>${s.note ? `<small class="xs-rnote">※${esc(s.note)}</small>` : ''}</span>
+          <span class="xs-rn"><b>${esc(s.n)}</b>${s.d ? `<small>${esc(s.d)}</small>` : ''}<span class="xs-tags">${s.k === 'kosen' || s.k === 'nat' ? schKindTag(s) : ''}${schSubjTag(s)}${s.f ? '<span class="tag xs-f">特色</span>' : ''}${other ? `<span class="tag">${RANK_TXT[at]}</span>` : ''}${mine ? `<span class="tag ok">${RANK_TXT[slot]}</span>` : ''}</span>${s.note ? `<small class="xs-rnote">※${esc(s.note)}</small>` : ''}</span>
           <span class="xs-rv">${schDevTxt(s)}</span>
         </button>`;
     };
+    const hits = (pf, k, q) => pf.list.filter(s => kindOf(s) === k && (!q || strip(s.n + s.d).includes(q)));
     const listHtml = () => {
-      const q = strip(xsF.q);
-      const all = SCH_LIST().filter(s => kindOf(s) === xsF.kind && (!q || strip(s.n + s.d).includes(q)));
-      if (!all.length) return '<div class="empty">見つかりませんでした。高校名の一部（例：奈良）で、さがしてみてね。</div>';
-      return SG.SCHOOLS.bands[xsF.kind].map(b => {
-        const l = all.filter(s => s.band === b).sort((x, y) => y.v[1] - x.v[1] || y.v[0] - x.v[0]);
-        return l.length ? `<section class="card tight xs-band"><h3><small>偏差値</small>${b}</h3>${l.map(row).join('')}</section>` : '';
-      }).join('');
+      const pf = prefById(xsF.pref); const q = strip(xsF.q);
+      const all = hits(pf, xsF.kind, q);
+      if (!all.length) {
+        // ほかの府県・種類にあれば、そこへ行けるボタンを出す
+        const alt = q ? PREFS.flatMap(o => ['pub', 'pri'].map(k => ({ o, k, n: hits(o, k, q).length }))).filter(a => a.n && !(a.o.id === pf.id && a.k === xsF.kind)) : [];
+        return `<div class="empty">見つかりませんでした。高校名の一部（例：${pf.id === 'osaka' ? '大阪' : '奈良'}）で、さがしてみてね。</div>${alt.length ? `<div class="xs-alt">${alt.map(a => `<button class="btn sm ghost" data-act="xsGo" data-p="${a.o.id}" data-k="${a.k}">${a.o.short}の${kindName(a.o, a.k)}に${a.n}件</button>`).join('')}</div>` : ''}`;
+      }
+      const bands = pf.bands[xsF.kind].map((b, i) => ({ b, i, l: all.filter(s => s.band === b).sort((x, y) => y.v[1] - x.v[1] || y.v[0] - x.v[0]) })).filter(g => g.l.length);
+      const chips = bands.length > 2 ? `<div class="xs-chips" role="group" aria-label="偏差値の帯へジャンプ">${bands.map(g => `<button class="xs-chip" data-act="xsJump" data-b="${g.i}">${g.b}<small>${g.l.length}</small></button>`).join('')}</div>` : '';
+      return chips + bands.map(g => `<section class="card tight xs-band" id="xsb-${g.i}"><h3><small>偏差値</small>${g.b}<span class="xs-bn">${g.l.length}件</span></h3>${g.l.map(row).join('')}</section>`).join('');
     };
+    const pf = prefById(xsF.pref);
     const body = `<section class="card xs-ph">
-        <div class="xs-pt"><span class="xs-rk r${slot + 1}">${slot + 1}</span><div class="grow"><b>${RANK_TXT[slot]}校をえらぶ</b><small>${curS ? `いま：${esc(schLabel(curS))}` : 'まだ登録していません'}</small></div><span class="tag ac">奈良県</span></div>
-        <div class="seg xs-seg"><button class="${xsF.kind === 'pub' ? 'on' : ''}" data-act="xsKind" data-k="pub" aria-pressed="${xsF.kind === 'pub'}">公立・高専</button><button class="${xsF.kind === 'pri' ? 'on' : ''}" data-act="xsKind" data-k="pri" aria-pressed="${xsF.kind === 'pri'}">私立</button></div>
-        <input class="input xs-q" type="search" placeholder="高校名でさがす（例：奈良）" value="${esc(xsF.q)}" data-in="xsQ" aria-label="高校名でさがす" enterkeyhint="search" autocomplete="off">
-        <p class="xs-how">見方：高校名（偏差値）・数字が大きいほど入試がむずかしい目安</p>
+        <div class="xs-pt"><span class="xs-rk r${slot + 1}">${slot + 1}</span><div class="grow"><b>${RANK_TXT[slot]}校をえらぶ</b><small>${curS ? `いま：${esc(schLabel(curS))}` : 'まだ登録していません'}</small></div></div>
+        ${PREFS.length > 1 ? `<div class="seg xs-seg xs-pseg">${PREFS.map(o => `<button class="${o.id === pf.id ? 'on' : ''}" data-act="xsPref" data-p="${o.id}" aria-pressed="${o.id === pf.id}">${o.name}</button>`).join('')}</div>` : ''}
+        <div class="seg xs-seg">${['pub', 'pri'].map(k => `<button class="${xsF.kind === k ? 'on' : ''}" data-act="xsKind" data-k="${k}" aria-pressed="${xsF.kind === k}">${kindName(pf, k)}</button>`).join('')}</div>
+        <input class="input xs-q" type="search" placeholder="高校名でさがす（例：${pf.id === 'osaka' ? '大阪' : '奈良'}）" value="${esc(xsF.q)}" data-in="xsQ" aria-label="高校名でさがす" enterkeyhint="search" autocomplete="off">
+        <p class="xs-how">見方：高校名（偏差値）・数字が大きいほど入試がむずかしい目安${pf.id === 'osaka' ? '<br>大阪は、学科・コースごとにならんでいます' : ''}</p>
       </section>
       <div class="xs-groups">${listHtml()}</div>
       ${curS ? `<button class="btn ghost block xs-del" data-act="unpick">${ICON.trash}${RANK_TXT[slot]}の登録をやめる</button>` : ''}
-      <p class="sub xs-foot">※偏差値は目安です。年や調べ方によって変わります。私立はコースや入試の種類でもちがいます。<br>※奈良県の公立高校は、特色ある学科・コースは3教科（国・数・英）、それ以外は5教科で表示しています。<br>※いまは奈良県の高校だけです。<br>※登録した志望校の情報は、この先作る【アプリ内でできるGo模試】に使用します。</p>`;
+      <p class="sub xs-foot">※偏差値は目安です。年や調べ方によって変わります。私立はコースや入試の種類でもちがいます。<br>※${esc(pf.rule)}<br>※いまは${PREFS.map(o => o.name).join('・')}の高校から選べます。<br>※登録した志望校の情報は、この先作る【アプリ内でできるGo模試】に使用します。</p>`;
+    const reList = () => { const g = app.querySelector('.xs-groups'); if (g) g.innerHTML = listHtml(); };
     return {
       html: layout({ title: '志望校をえらぶ', back: true, right: '', body }), docTitle: '志望校',
       h: {
+        xsPref(b) { if (xsF.pref === b.dataset.p) return; xsF.pref = b.dataset.p; beep('tap'); render(); },
         xsKind(b) { if (xsF.kind === b.dataset.k) return; xsF.kind = b.dataset.k; beep('tap'); render(); },
-        xsQ(el) { xsF.q = el.value; const g = app.querySelector('.xs-groups'); if (g) g.innerHTML = listHtml(); },
+        xsGo(b) { xsF.pref = b.dataset.p; xsF.kind = b.dataset.k; beep('tap'); render(); },
+        xsQ(el) { xsF.q = el.value; reList(); },
+        xsJump(b) { const el = document.getElementById('xsb-' + b.dataset.b); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
         pick(b) {
           const sc = schById(b.dataset.id); if (!sc) return;
           setSchool(slot, sc.id); if (slot === 0) xi = null;
