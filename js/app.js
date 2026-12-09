@@ -2126,7 +2126,7 @@
     const pf = prefById(xsF.pref);
     const body = `<section class="card xs-ph">
         <div class="xs-pt"><span class="xs-rk r${slot + 1}">${slot + 1}</span><div class="grow"><b>${RANK_TXT[slot]}校をえらぶ</b><small>${curS ? `いま：${esc(schLabel(curS))}` : 'まだ登録していません'}</small></div></div>
-        ${PREFS.length > 1 ? `<div class="seg xs-seg xs-pseg${PREFS.length > 4 ? ' many' : ''}">${PREFS.map(o => `<button class="${o.id === pf.id ? 'on' : ''}" data-act="xsPref" data-p="${o.id}" aria-pressed="${o.id === pf.id}">${o.name}</button>`).join('')}</div>` : ''}
+        ${PREFS.length > 1 ? `<div class="seg xs-seg xs-pseg${PREFS.length > 4 ? ' many' : ''}">${PREFS.map(o => `<button class="${o.id === pf.id ? 'on' : ''}" data-act="xsPref" data-p="${o.id}" aria-pressed="${o.id === pf.id}" aria-label="${o.name}">${PREFS.length > 4 ? o.short : o.name}</button>`).join('')}</div>` : ''}
         <div class="seg xs-seg">${['pub', 'pri'].map(k => `<button class="${xsF.kind === k ? 'on' : ''}" data-act="xsKind" data-k="${k}" aria-pressed="${xsF.kind === k}">${kindName(pf, k)}</button>`).join('')}</div>
         <input class="input xs-q" type="search" placeholder="高校名でさがす（例：${pf.short}）" value="${esc(xsF.q)}" data-in="xsQ" aria-label="高校名でさがす" enterkeyhint="search" autocomplete="off">
         <p class="xs-how">見方：高校名（偏差値）・数字が大きいほど入試がむずかしい目安${pf.id !== 'nara' ? `<br>${pf.short}は、学科・コースごとにならんでいます` : ''}</p>
