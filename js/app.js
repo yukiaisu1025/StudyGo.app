@@ -52,7 +52,7 @@
     schedule: { slots: [] },
     lv: { exp: 0, days: 0, last: '', plays: {}, adv: {} },
     prof: { icon: 'f:normal', img: '', ring: 'none', deco: 'none', phrase: 'よろしくね！', emb: [] },
-    exam: { cur: null, res: [], goal: null, introDone: false, schools: [null, null, null] }
+    exam: { cur: null, res: [], goal: null, introDone: false, schools: [null, null, null], go: {} }
   });
   function fill(t, d) { Object.keys(d).forEach(k => { if (t[k] === undefined || t[k] === null && d[k] !== null) t[k] = d[k]; else if (d[k] && typeof d[k] === 'object' && !Array.isArray(d[k]) && typeof t[k] === 'object') fill(t[k], d[k]); }); return t; }
   let S = DEF();
@@ -309,6 +309,13 @@
   function goIn() {
     hist = []; cur = { name: S.tutorialDone && S.profile ? 'home' : 'tutorial', p: {} }; render(); window.scrollTo(0, 0);
     const nr = S.exam.res.slice().reverse().find(r => r.nb);
+    const ga = Object.values(S.exam.go || {}).find(x => x && x.nb && goById(x.mid));
+    if (ga) {
+      delete ga.nb; save();
+      const lr = ga.subs[ga.subs.length - 1]; const lex = lr && examById(lr.id);
+      modal({ title: 'Go模試の教科が終わりました', body: fuwa(`前回はGo模試のとちゅうでアプリが閉じられたから、${lex ? subName(lex.sub) : 'その教科'}はそこで終わりになったよ…。${ga.fin ? '結果は「入試」タブで見られるよ…' : '続きは「入試」タブから受けられるよ…'}`, 'sad', 'sm'), buttons: [{ label: ga.fin ? '結果を見る' : '続きへ', act: () => { go(ga.fin ? 'goResult' : 'goNext', { mid: ga.mid }); } }, { label: 'OK', cls: 'primary', act: () => { checkLogin(); } }], dismiss: false });
+      return;
+    }
     if (nr) { const rid = nr.rid; S.exam.res.forEach(r => { delete r.nb; }); save(); modal({ title: '入試テストは終了しました', body: fuwa('前回はテストのとちゅうでアプリが閉じられたから、そこで試験は終わり（失格）になったよ…。結果は「入試」タブで見られるよ…', 'sad', 'sm'), buttons: [{ label: '結果を見る', act: () => { go('examResult', { rid }); } }, { label: 'OK', cls: 'primary', act: () => { checkLogin(); } }], dismiss: false }); return; }
     checkLogin();
   }
@@ -564,8 +571,9 @@
     render();
   }
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { exLeave(); onHide(); flushAll(); return; }
+    if (document.hidden) { exLeave(); if (goCd) goCd = null; onHide(); flushAll(); return; }
     if (me && cur.name === 'examResult') { const r = S.exam.res.find(y => y.rid === cur.p.rid); if (r && r.nb) { delete r.nb; save(); } }
+    if (me && cur.name === 'goNext') render(); // 自動スタートのカウントダウンは止めて、自分で始めてもらう
     onShow();
   });
   window.addEventListener('pagehide', () => { exLeave(); onHide(); flushAll(); });
@@ -638,7 +646,7 @@
   const TABS = ['home', 'study', 'exam', 'timer', 'schedule', 'weak'];
   // 新しい版のアプリが届いていたら、安全な画面に移るときに読みこみ直す
   let updPending = false;
-  const UPD_BUSY = ['quiz', 'examRun', 'examWarn', 'examIntro', 'login', 'signup', 'tutorial'];
+  const UPD_BUSY = ['quiz', 'examRun', 'examWarn', 'examIntro', 'goWarn', 'goNext', 'login', 'signup', 'tutorial'];
   function updReload(next) {
     if (!updPending || examOn() || (quiz && !quiz.done) || document.querySelector('.modal-bg')) return false;
     if (UPD_BUSY.includes(cur.name) || UPD_BUSY.includes(next || cur.name)) return false;
@@ -658,7 +666,7 @@
   function back() { const prev = hist.pop(); if (!prev) { go('home'); return; } if (cur.name === 'quiz' && quiz && !quiz.done) { hist.push(prev); confirmQuit(() => { quiz = null; hist.pop(); cur = prev; render(); }); return; } cur = prev; render(); window.scrollTo(0, 0); }
 
   const NAV = [['home', 'ホーム', 'home'], ['study', '勉強', 'book'], ['timer', 'タイマー', 'timer'], ['schedule', 'スケジュール', 'cal'], ['weak', '苦手', 'chart']];
-  const tabOf = n => ({ understand: 'study', quiz: 'study', result: 'study', weakUnit: 'weak', profile: 'home', examIntro: 'exam', examSchool: 'exam', examWarn: 'exam', examRun: 'exam', examResult: 'exam' }[n] || n);
+  const tabOf = n => ({ understand: 'study', quiz: 'study', result: 'study', weakUnit: 'weak', profile: 'home', examIntro: 'exam', examSchool: 'exam', examWarn: 'exam', examRun: 'exam', examResult: 'exam', goWarn: 'exam', goNext: 'exam', goResult: 'exam' }[n] || n);
   // 「入試」タブは中学3年生だけに出す
   const navList = () => (isG3() ? NAV.slice(0, 2).concat([['exam', '入試', 'exam']], NAV.slice(2)) : NAV);
   function navHtml() {
@@ -1697,7 +1705,20 @@
   const XK = SG.EXAM_KANA || ['ア', 'イ', 'ウ', 'エ', 'オ', 'カ', 'キ'];
   const BAT_MIN = 0.5;
   const XREASON = { submit: '提出', time: '時間切れ', left: '失格' };
-  const examById = id => EXAMS.find(e => e.id === id) || null;
+  // Go模試：5教科を続けて受ける本番形式の模試（各教科のデータは js/data/go-*.js）
+  // 国語 → 英語 → 数学 → 理科 → 社会 の順に1教科45分。時間になると自動で次の教科へ進む。
+  // 早く終わったら次へ進めるが、前の教科にはもどれない。1回だけ受けられる（見直しはあとでできる）
+  const GO_ORDER = ['ja', 'en', 'ma', 'sc', 'so'];
+  const GOX = SG.GO_EXAMS || [];
+  const GOM = (SG.GO_MOSHI || []).map(m => Object.assign({}, m, { subs: GO_ORDER.map(s => (GOX.find(e => e.go === m.id && e.sub === s) || {}).id) })).filter(m => m.subs.every(Boolean));
+  const examById = id => EXAMS.find(e => e.id === id) || GOX.find(e => e.id === id) || null;
+  const goById = id => GOM.find(m => m.id === id) || null;
+  const goAtt = id => (S.exam.go && S.exam.go[id]) || null;
+  // 1月の模試などは、端末の日付がその日（open）になったら出す
+  const goOpen = m => !m.open || Date.now() >= new Date(m.open[0], m.open[1], m.open[2] || 1).getTime();
+  const subName = s => (SG.SUBJ[s] ? SG.SUBJ[s].name : s);
+  const GO_CD_MS = 10000; // 次の教科が自動で始まるまで
+  let goCd = null; // 次の教科までのカウントダウン
   const isG3 = () => !!(S.profile && +S.profile.grade === 3);
   const examOn = () => !!(S.exam && S.exam.cur);
   const p2 = n => String(n).padStart(2, '0');
@@ -1759,6 +1780,13 @@
     exItems(ex).forEach(x => { const a = c.ans[x.key]; const g = exGrade(x.it, a); per[x.pi] += g.sc; sc += g.sc; if (exState(x.it, a) === 2) done++; });
     const e = Math.min(Date.now(), c.end);
     const r = { rid: newId(), id: c.id, t: c.start, e, used: Math.max(0, e - c.start), sc, per, reason, ans: c.ans, done };
+    if (c.go) {
+      // Go模試の教科は、模試の記録に入れる（ふつうのテストの結果や分析には入れない）
+      const a = goAtt(c.go); const m = goById(c.go);
+      if (a) { delete r.rid; a.subs.push(r); if (reason === 'left') a.nb = 1; if (m && a.subs.length >= m.subs.length) a.fin = Date.now(); }
+      save();
+      return Object.assign({}, r, { go: c.go });
+    }
     if (reason === 'left') r.nb = 1; // 次に開いたときにお知らせする（結果画面を見たら消す）
     S.exam.res.push(r);
     if (S.exam.res.length > 30) S.exam.res = S.exam.res.slice(-30);
@@ -1770,14 +1798,21 @@
     const r = exRecord(reason);
     document.querySelectorAll('.modal-bg').forEach(m => m.remove());
     xr.open = false; hist = [];
-    cur = r ? { name: 'examResult', p: { rid: r.rid } } : { name: 'exam', p: {} };
+    if (r && r.go) {
+      const a = goAtt(r.go);
+      // 時間切れ・次へ進むときは、少し待ってから自動で次の教科を始める（アプリから出たときは自分で始める）
+      goCd = a && !a.fin && reason !== 'left' && !document.hidden ? { mid: r.go, until: Date.now() + GO_CD_MS } : null;
+      cur = { name: a && a.fin ? 'goResult' : 'goNext', p: { mid: r.go } };
+    } else cur = r ? { name: 'examResult', p: { rid: r.rid } } : { name: 'exam', p: {} };
     render(); window.scrollTo(0, 0);
     if (reason !== 'left') beep('done');
   }
   // アプリから出た（ほかのアプリ・ホーム画面・画面ロック・タブの切りかえなど）
   function exLeave() { if (me && examOn()) { exFinish('left'); SG.store.flush(); } }
   setInterval(() => {
-    if (!me || !examOn()) return;
+    if (!me) return;
+    if (goCd) goTick();
+    if (!examOn()) return;
     const left = S.exam.cur.end - Date.now();
     if (left <= 0) { exFinish('time'); return; }
     document.querySelectorAll('[data-x="left"]').forEach(n => { n.textContent = exClock(left); });
@@ -2070,6 +2105,7 @@
     const cats = rec ? XCATS.slice().sort((a, b) => (b.id === rec.cat) - (a.id === rec.cat)) : XCATS;
     const body = `${fuwa(talk, 'fight')}
       ${goalCard}
+      ${goSection()}
       ${infoHtml}
       ${examAnalysis()}
       ${cats.map(c => { const list = EXAMS.filter(ex => (ex.cat || 'mock') === c.id); return list.length ? `<div class="sec-title xcat-t" id="xcat-${c.id}">${ICON.exam}${c.t}${rec && rec.cat === c.id ? '<span class="tag xs-recx">おすすめ</span>' : ''}</div>${c.id === 'pub' ? '<p class="sub xcat-sub">公立高校の入試の形に合わせた問題だよ。</p>' : ''}${list.map(xCard).join('')}` : ''; }).join('')}
@@ -2078,6 +2114,9 @@
       html: layout({ title: '入試', body }), docTitle: '入試',
       h: {
         take(b) { xw = { id: b.dataset.id, bat: null, conf: false }; go('examWarn'); },
+        goTake(b) { xw = null; go('goWarn', { mid: b.dataset.m }); },
+        goCont(b) { goCd = null; go('goNext', { mid: b.dataset.m }); },
+        goRes(b) { go('goResult', { mid: b.dataset.m }); },
         res(b) { xr.open = false; go('examResult', { rid: b.dataset.r }); },
         xiGoal() { xi = null; go('examIntro', { step: 0 }); },
         xiTips() { xi = null; go('examIntro', { step: 2 }); },
@@ -2245,17 +2284,48 @@
   const jInner = (val, on, chem) => `${val ? `<span class="xv">${chem ? chemHtml(val) : esc(val)}</span>` : (on ? '' : `<span class="ph">${chem ? '式' : '漢字'}</span>`)}${on ? '<i class="caret" aria-hidden="true"></i>' : ''}`;
   const jFieldHtml = (k, val, on, chem) => `<button class="xf ka kj${chem ? ' ch' : ''}${on ? ' on' : ''}${val ? '' : ' empty'}" data-act="xField" data-k="${k}" aria-label="解答欄 ${k + 1}">${jInner(val, on, chem)}</button>`;
   // 抜き出し：本文の文字を1つずつタップできるようにする（はじめ → おわり の順に2回タップ）
-  function pickHtml(it, a) {
-    const sel = a || []; const s0 = sel.length ? Math.min(sel[0], sel[sel.length - 1]) : -1; const s1 = sel.length >= 2 ? Math.max(sel[0], sel[1]) : -1;
-    let h = '<p>';
-    Array.from(it.src).forEach((ch, i) => {
-      if (ch === '\n') { h += '</p><p>'; return; }
-      const on = sel.length >= 2 ? i >= s0 && i <= s1 : i === s0;
-      h += `<span class="pkc${on ? ' on' : ''}${i === s0 ? ' s' : ''}${i === s1 ? ' e' : ''}" data-act="xChar" data-v="${i}">${esc(ch)}</span>`;
-    });
+  // it.raw（本文の段落）があるときは、傍線部の記号と線もつけて、本文全体から選ぶ（Go模試）
+  function pickChars(it) {
+    if (it._pc) return it._pc;
+    const out = [];
+    if (it.raw) {
+      it.raw.forEach((para, pi) => {
+        if (pi) out.push({ ch: '\n' });
+        const t = Array.from(para.replace(/｜([^《]+)《[^》]+》/g, '$1').replace(/（[a-d]）/g, ''));
+        for (let i = 0; i < t.length; i++) {
+          if (t[i] === '〔') {
+            const j = t.indexOf('〕', i); const body = t.slice(i + 1, j).join(''); const mm = body.match(/^([^|‖]+)(\||‖)([\s\S]*)$/);
+            if (j > i && mm) { Array.from(mm[3]).forEach((ch, k) => out.push({ ch, u: mm[1], d: mm[2] === '‖', l: k === 0 })); i = j; continue; }
+          }
+          out.push({ ch: t[i] });
+        }
+      });
+    } else Array.from(it.src).forEach(ch => out.push({ ch }));
+    return (it._pc = out);
+  }
+  const pickRange = sel => [sel.length ? Math.min(sel[0], sel[sel.length - 1]) : -1, sel.length >= 2 ? Math.max(sel[0], sel[1]) : -1];
+  function pickStHtml(it, sel) {
     const txt = sel.length >= 2 ? SG.examJa.pickText(it, sel).replace(/\n/g, '') : '';
     const st = sel.length === 0 ? '抜き出す部分の<b>はじめの文字</b>をタップしてください' : sel.length === 1 ? '次に、<b>おわりの文字</b>をタップしてください（1文字だけなら同じ文字をもう一度）' : `選んだ部分：<b>「${esc(txt)}」</b>（${Array.from(txt).length}字）`;
-    return `<div class="xpk" role="group" aria-label="本文の文字（タップして選ぶ）">${h}</p></div><div class="xpk-st"><span class="grow">${st}</span>${sel.length ? '<button class="btn sm" data-act="xPickClr">選び直す</button>' : ''}</div>`;
+    return `<span class="grow">${st}</span>${sel.length ? '<button class="btn sm" data-act="xPickClr">選び直す</button>' : ''}`;
+  }
+  function pickHtml(it, a) {
+    const sel = a || []; const [s0, s1] = pickRange(sel);
+    let h = '<p>';
+    pickChars(it).forEach((c, i) => {
+      if (c.ch === '\n') { h += '</p><p>'; return; }
+      const on = sel.length >= 2 ? i >= s0 && i <= s1 : i === s0;
+      h += `${c.l ? `<i class="pkl" aria-hidden="true">${esc(c.u)}</i>` : ''}<span class="pkc${on ? ' on' : ''}${c.u ? (c.d ? ' u d' : ' u') : ''}${i === s0 ? ' s' : ''}${i === s1 ? ' e' : ''}" data-act="xChar" data-v="${i}">${esc(c.ch)}</span>`;
+    });
+    return `${it.raw ? '<p class="xpk-hint">本文全体から探して、文字をタップしてください（本文はこの中でスクロールできます）</p>' : ''}<div class="xpk${it.raw ? ' all' : ''}" role="group" aria-label="本文の文字（タップして選ぶ）">${h}</p></div><div class="xpk-st">${pickStHtml(it, sel)}</div>`;
+  }
+  // 選んだ部分だけを書きかえる（画面全体を作り直さないので、本文のスクロール位置がそのまま）
+  function pickPaint(it, a) {
+    const box = app.querySelector('.xpk'); const st = app.querySelector('.xpk-st'); if (!box || !st) return false;
+    const sel = a || []; const [s0, s1] = pickRange(sel);
+    box.querySelectorAll('.pkc').forEach(el => { const i = +el.dataset.v; el.classList.toggle('on', sel.length >= 2 ? i >= s0 && i <= s1 : i === s0); el.classList.toggle('s', i === s0); el.classList.toggle('e', i === s1); });
+    st.innerHTML = pickStHtml(it, sel);
+    return true;
   }
   const mFieldHtml = (k, val, on) => `<button class="xf m${on ? ' on' : ''}${val ? '' : ' empty'}" data-act="xField" data-k="${k}" aria-label="解答欄 ${k + 1}">${mInner(val, on)}</button>`;
   const fieldHtml = (k, val, hint, big, on) => `<button class="xf${big ? ' big' : ''}${on ? ' on' : ''}${val ? '' : ' empty'}" data-act="xField" data-k="${k}" aria-label="${big ? '英文の解答欄' : '解答欄 ' + (k + 1)}">${xfInner(val, hint, on)}</button>`;
@@ -2279,15 +2349,19 @@
     const items = exItems(ex); const i = Math.max(0, Math.min(c.i || 0, items.length - 1)); c.i = i;
     const x = items[i]; const left = c.end - Date.now();
     const done = items.filter(y => exState(y.it, c.ans[y.key]) === 2).length;
-    const top = `<header class="topbar xtop"><div class="xclock${left < 300000 ? ' low' : ''}" role="timer" aria-label="残り時間">${ICON.timer}<b data-x="left">${exClock(left)}</b></div><div class="grow xpos"><b>大問${x.p.no}</b><span>${esc(x.it.no)}</span></div><button class="btn sm${xu.list ? ' primary' : ''}" data-act="xList">${ICON.table}見直し一覧</button></header><div class="xprog" aria-hidden="true"><i style="width:${Math.round(done / items.length * 100)}%"></i></div>`;
+    // Go模試：いまの教科と、次の教科
+    const gm = c.go ? goById(c.go) : null; const gk = gm ? gm.subs.indexOf(c.id) : -1;
+    const gNext = gm && gk < gm.subs.length - 1 ? examById(gm.subs[gk + 1]) : null;
+    const top = `<header class="topbar xtop"><div class="xclock${left < 300000 ? ' low' : ''}" role="timer" aria-label="残り時間">${ICON.timer}<b data-x="left">${exClock(left)}</b></div><div class="grow xpos">${gm ? `<small class="xgo-s" style="--sc:${subColor(ex.sub)}">${subName(ex.sub)} ${gk + 1}/${gm.subs.length}</small>` : ''}<b>大問${x.p.no}</b><span>${esc(x.it.no)}</span></div><button class="btn sm${xu.list ? ' primary' : ''}" data-act="xList">${ICON.table}見直し一覧</button></header><div class="xprog" aria-hidden="true"><i style="width:${Math.round(done / items.length * 100)}%"></i></div>`;
     let main;
     if (xu.list) {
       main = `<div class="xlist"><h2>見直し一覧</h2><p class="sub">回答ずみ ${done} / ${items.length}問。番号をタップすると、その問題にもどれます。</p>
         ${ex.parts.map((p, pi) => `<div class="xl-part"><div class="xl-h"><b>大問${p.no}</b><span>${esc(p.title)}</span></div><div class="xl-grid">${items.filter(y => y.pi === pi).map(y => { const st = exState(y.it, c.ans[y.key]); const j = items.indexOf(y); return `<button class="xl-b s${st}${j === i ? ' cur' : ''}" data-act="xGo" data-i="${j}"><b>${esc(y.it.no)}</b><small>${['未回答', 'とちゅう', '回答ずみ'][st]}</small></button>`; }).join('')}</div></div>`).join('')}
-        <button class="btn primary block" data-act="xSubmit" style="margin-top:6px">${ICON.check}解答を提出する</button>
+        <button class="btn primary block" data-act="xSubmit" style="margin-top:6px">${ICON.check}${!gm ? '解答を提出する' : gNext ? `${subName(ex.sub)}を終えて、${subName(gNext.sub)}へ進む` : '解答を提出して、Go模試を終える'}</button>
+        ${gm ? `<p class="sub xgo-nb">${gNext ? `次の教科に進むと、${subName(ex.sub)}にはもどれません。時間になると自動で${subName(gNext.sub)}に進みます。` : '時間になると、自動で提出されます。'}</p>` : ''}
         <button class="btn ghost block" data-act="xList" style="margin-top:8px">問題にもどる</button></div>`;
     } else {
-      const pas = x.p.pas ? `<section class="xpas${xu.pas ? '' : ' shut'}"><button class="xpas-h" data-act="xPas" aria-expanded="${xu.pas}">${ICON.book}<span class="grow">${esc(x.p.pl || (/会話/.test(x.p.title) ? '会話文' : '本文'))}</span><small>${xu.pas ? 'とじる' : 'ひらく'}</small></button><div class="xpas-b">${x.p.pas}</div></section>` : '';
+      const pas = x.p.pas && !(x.it.t === 'pick' && x.it.raw) ? `<section class="xpas${xu.pas ? '' : ' shut'}"><button class="xpas-h" data-act="xPas" aria-expanded="${xu.pas}">${ICON.book}<span class="grow">${esc(x.p.pl || (/会話/.test(x.p.title) ? '会話文' : '本文'))}</span><small>${xu.pas ? 'とじる' : 'ひらく'}</small></button><div class="xpas-b">${x.p.pas}</div></section>` : '';
       main = `<div class="xpart"><span class="tag ac">大問${x.p.no}</span><b>${esc(x.p.title)}</b></div><p class="xinst">${esc(x.p.inst)}</p>${pas}<article class="card xq">${exQHtml(x, c.ans[x.key])}</article>`;
     }
     const last = i === items.length - 1;
@@ -2295,26 +2369,34 @@
     const setAns = v => { c.ans[x.key] = v; exSaveSoon(); };
     const move = j => { if (j < 0 || j >= items.length) return; c.i = j; xu.kb = null; xu.list = false; exSaveSoon(); render(); window.scrollTo(0, 0); };
     return {
-      html: top + `<main class="no-nav xmain${xu.kb ? ' kb-on' + (xu.kb.ka || xu.kb.kj ? ' ka' : '') : ''}">${main}</main>` + foot + (xu.kb ? kbHtml() : ''), docTitle: '入試テスト',
+      html: top + `<main class="no-nav xmain${xu.kb ? ' kb-on' + (xu.kb.ka || xu.kb.kj ? ' ka' : '') : ''}">${main}</main>` + foot + (xu.kb ? kbHtml() : ''), docTitle: gm ? 'Go模試' : '入試テスト',
       h: {
         xPick(b) { setAns(+b.dataset.v); render(); },
         xSlot(b) { const arr = (c.ans[x.key] || []).slice(); const k = +b.dataset.s, v = +b.dataset.v; arr[k] = arr[k] === v ? null : v; setAns(arr); render(); },
         xMulti(b) { const v = +b.dataset.v; let arr = (c.ans[x.key] || []).slice(); if (arr.includes(v)) arr = arr.filter(y => y !== v); else { if (arr.length >= x.it.n) { toast(`${x.it.n}つまで選べます。ほかを選ぶときは、選んだものをもう一度タップして外してね`); return; } arr.push(v); } setAns(arr); render(); },
         xField(b) { const k = +b.dataset.k; xu.kb = { key: x.key, k, m: x.it.t === 'math', d: !!x.it.dec, ka: x.it.t === 'kana', kata: !!x.it.kata, kj: x.it.t === 'kj', chem: !!x.it.chem, pool: x.it.t === 'kj' ? Array.from(x.it.bl[k].pool) : null }; xu.focus = true; if (xu.kb.m) xu.shift = false; render(); },
-        xChar(b) { const v = +b.dataset.v; const sel = c.ans[x.key] || []; setAns(sel.length === 1 ? [Math.min(sel[0], v), Math.max(sel[0], v)] : [v]); render(); },
-        xPickClr() { setAns([]); render(); },
+        xChar(b) { const v = +b.dataset.v; const sel = c.ans[x.key] || []; setAns(sel.length === 1 ? [Math.min(sel[0], v), Math.max(sel[0], v)] : [v]); if (!pickPaint(x.it, c.ans[x.key])) render(); },
+        xPickClr() { setAns([]); if (!pickPaint(x.it, [])) render(); },
         xKey(b) { exKey(b.dataset.v); },
         xPrev() { move(i - 1); }, xNext() { move(i + 1); },
         xGo(b) { move(+b.dataset.i); },
         xList() { xu.list = !xu.list; xu.kb = null; render(); window.scrollTo(0, 0); },
         xPas() { xu.pas = !xu.pas; render(); },
         xSubmit() {
-          const un = items.length - done;
-          modal({ title: '解答を提出しますか？', body: `<p>提出すると、答えを変えることはできません。</p>${un ? `<p class="xm-warn">まだ回答が終わっていない問題が <b>${un}問</b> あります。</p>` : '<p class="sub">すべての問題に回答しています。</p>'}`, buttons: [{ label: '提出する', cls: 'primary', act: () => { exFinish('submit'); } }, { label: 'もどる' }] });
+          const un = items.filter(y => exState(y.it, c.ans[y.key]) !== 2).length;
+          const unTxt = un ? `<p class="xm-warn">まだ回答が終わっていない問題が <b>${un}問</b> あります。</p>` : '<p class="sub">すべての問題に回答しています。</p>';
+          if (gm) {
+            modal({ title: gNext ? `${subName(gNext.sub)}に進みますか？` : 'Go模試を終えますか？', body: `<p>${gNext ? `次の教科に進むと、<b>${subName(ex.sub)}にはもどれません</b>。` : '提出すると、答えを変えることはできません。'}</p>${unTxt}`, buttons: [{ label: gNext ? `${subName(gNext.sub)}へ進む` : '提出して終える', cls: 'primary', act: () => { exFinish('submit'); } }, { label: 'もどる' }] });
+            return;
+          }
+          modal({ title: '解答を提出しますか？', body: `<p>提出すると、答えを変えることはできません。</p>${unTxt}`, buttons: [{ label: '提出する', cls: 'primary', act: () => { exFinish('submit'); } }, { label: 'もどる' }] });
         }
       },
       after() {
         exPad();
+        // 本文全体から抜き出す問題：本文のスクロール位置を問題ごとにおぼえておく
+        const pk = app.querySelector('.xpk.all');
+        if (pk) { if (xu.pkTop && xu.pkTop.key === x.key) pk.scrollTop = xu.pkTop.top; pk.addEventListener('scroll', () => { if (xu) xu.pkTop = { key: x.key, top: pk.scrollTop }; }, { passive: true }); }
         const pb = app.querySelector('.xpas-b');
         if (pb) { if (xu.pasTop && xu.pasTop.pi === x.pi) pb.scrollTop = xu.pasTop.top; pb.addEventListener('scroll', () => { if (xu) xu.pasTop = { pi: x.pi, top: pb.scrollTop }; }, { passive: true }); }
         if (xu.focus) {
@@ -2413,6 +2495,16 @@
     if (it.t === 'pick') return exState(it, a) === 2 ? `「${esc(SG.examJa.pickText(it, a).replace(/\n/g, ''))}」` : '<span class="xd-none">はじめの文字だけ選んでいます</span>';
     return esc(a);
   };
+  // 解答と解説（大問ごとに、問題・あなたの答え・正解・解説）
+  function exDetail(ex, ans) {
+    const items = exItems(ex);
+    return ex.parts.map((pp, pi) => `<div class="sec-title">大問${pp.no}　${esc(pp.title)}</div>${items.filter(y => y.pi === pi).map(y => {
+      const a = ans[y.key]; const g = exGrade(y.it, a);
+      const showQ = ex.sub === 'ja' || (ex.sub === 'so' || ex.sub === 'sc' ? !/<svg|<table/.test(y.it.q) && y.it.q.replace(/<[^>]+>/g, '').length < 260 : y.it.t === 'math' ? !/<svg|<table/.test(y.it.q) : y.it.t === 'slots' && ex.sub === 'ma' ? true : (y.it.t === 'choice' || y.it.t === 'text') && y.it.q.length < 220 && !/[ぁ-ん]{6}/.test(y.it.q.replace(/<[^>]+>/g, '')));
+      const qtxt = showQ ? `<div class="xd-q">${y.it.q.replace(/\{\d\}/g, '（　　）')}</div>` : '';
+      return `<div class="xd ${g.sc === g.max ? 'ok' : g.sc > 0 ? 'mid' : 'ng'}"><div class="xd-h"><b>${esc(y.it.no)}</b><span class="tag ${g.sc === g.max ? 'ok' : g.sc > 0 ? 'warn' : 'ng'}">${g.sc} / ${g.max}点</span></div>${qtxt}<div class="xd-r"><span>あなたの答え</span><b>${exMine(y.it, a)}</b></div>${y.it.fb && exState(y.it, a) ? `<p class="xd-fb">${esc(y.it.fb(a))}</p>` : ''}<div class="xd-r"><span>正解</span><b>${exRight(y.it)}</b></div><p class="xd-exp">${esc(y.it.exp)}</p></div>`;
+    }).join('')}`).join('') + `<p class="sub" style="margin:12px 2px">${ex.sub === 'ma' ? '※数学の答えは、約分や√の中をいちばん簡単にし、分母に√をふくまない形（展開・因数分解の問題はその形）で書いたときに正解になります。' : ex.sub === 'ja' ? '※抜き出す問題は、前後のかぎかっこ（「」）や句読点をふくめても、ふくめなくても正解になります。ひらがなで答える問題は、小さい「っ」「ゃ」や濁点（゛）まで正しく書いたときに正解になります。' : ex.sub === 'so' ? '※語句を書く問題は、漢字（指定があるときはひらがな・カタカナ）まで正しく書いたときに正解になります。記号を並べる問題や「組み合わせ」の問題は、ぜんぶ合っているときに正解になります（空らんごとに点がある問題をのぞく）。' : ex.sub === 'sc' ? '※数値を答える問題は、値が正しいときに正解になります（たとえば 5.1 と 5.10 はどちらも正解）。語句は漢字（指定があるときはひらがな・カタカナ）まで、化学反応式は係数までぜんぶ正しいときに正解になります。記号を並べる問題や「組み合わせ」の問題は、ぜんぶ合っているときに正解になります（空らんごとに点がある問題をのぞく）。' : '※英文で答える問題は、正解の言い方に合っているかを自動で採点しています。表現が少しちがっても正しい場合があるので、先生にも確かめてみてください。'}</p>`;
+  }
   function examResult(p) {
     const r = S.exam.res.find(y => y.rid === p.rid) || S.exam.res[S.exam.res.length - 1];
     const ex = r && examById(r.id);
@@ -2422,12 +2514,7 @@
     const msg = dq ? 'アプリから出たので、そこで試験は終わりになったよ…（失格）。本番では最後まで集中しようね…'
       : r.reason === 'time' ? `時間切れ…${r.sc}点だったよ。時間配分も練習しよう…`
         : r.sc >= 80 ? `${r.sc}点！すごい…！この調子で本番もいけるよ…` : r.sc >= 60 ? `${r.sc}点…あと少し！まちがえたところを解説で見直そう…` : `${r.sc}点…。解説を読んで、もう一度挑戦しよう…`;
-    const detail = xr.open ? ex.parts.map((pp, pi) => `<div class="sec-title">大問${pp.no}　${esc(pp.title)}</div>${items.filter(y => y.pi === pi).map(y => {
-      const a = r.ans[y.key]; const g = exGrade(y.it, a);
-      const showQ = ex.sub === 'ja' || (ex.sub === 'so' || ex.sub === 'sc' ? !/<svg|<table/.test(y.it.q) && y.it.q.replace(/<[^>]+>/g, '').length < 260 : y.it.t === 'math' ? !/<svg|<table/.test(y.it.q) : y.it.t === 'slots' && ex.sub === 'ma' ? true : (y.it.t === 'choice' || y.it.t === 'text') && y.it.q.length < 220 && !/[ぁ-ん]{6}/.test(y.it.q.replace(/<[^>]+>/g, '')));
-      const qtxt = showQ ? `<div class="xd-q">${y.it.q.replace(/\{\d\}/g, '（　　）')}</div>` : '';
-      return `<div class="xd ${g.sc === g.max ? 'ok' : g.sc > 0 ? 'mid' : 'ng'}"><div class="xd-h"><b>${esc(y.it.no)}</b><span class="tag ${g.sc === g.max ? 'ok' : g.sc > 0 ? 'warn' : 'ng'}">${g.sc} / ${g.max}点</span></div>${qtxt}<div class="xd-r"><span>あなたの答え</span><b>${exMine(y.it, a)}</b></div>${y.it.fb && exState(y.it, a) ? `<p class="xd-fb">${esc(y.it.fb(a))}</p>` : ''}<div class="xd-r"><span>正解</span><b>${exRight(y.it)}</b></div><p class="xd-exp">${esc(y.it.exp)}</p></div>`;
-    }).join('')}`).join('') + `<p class="sub" style="margin:12px 2px">${ex.sub === 'ma' ? '※数学の答えは、約分や√の中をいちばん簡単にし、分母に√をふくまない形（展開・因数分解の問題はその形）で書いたときに正解になります。' : ex.sub === 'ja' ? '※抜き出す問題は、前後のかぎかっこ（「」）や句読点をふくめても、ふくめなくても正解になります。ひらがなで答える問題は、小さい「っ」「ゃ」や濁点（゛）まで正しく書いたときに正解になります。' : ex.sub === 'so' ? '※語句を書く問題は、漢字（指定があるときはひらがな・カタカナ）まで正しく書いたときに正解になります。記号を並べる問題や「組み合わせ」の問題は、ぜんぶ合っているときに正解になります（空らんごとに点がある問題をのぞく）。' : ex.sub === 'sc' ? '※数値を答える問題は、値が正しいときに正解になります（たとえば 5.1 と 5.10 はどちらも正解）。語句は漢字（指定があるときはひらがな・カタカナ）まで、化学反応式は係数までぜんぶ正しいときに正解になります。記号を並べる問題や「組み合わせ」の問題は、ぜんぶ合っているときに正解になります（空らんごとに点がある問題をのぞく）。' : '※英文で答える問題は、正解の言い方に合っているかを自動で採点しています。表現が少しちがっても正しい場合があるので、先生にも確かめてみてください。'}</p>` : '';
+    const detail = xr.open ? exDetail(ex, r.ans) : '';
     const body = `
       <section class="card xres${dq ? ' dq' : ''}">
         ${dq ? '<div class="xdq">失格</div>' : ''}
@@ -2450,6 +2537,221 @@
         ans() { xr.open = !xr.open; render(); },
         top() { go('exam'); },
         again() { xw = { id: r.id, bat: null, conf: false }; go('examWarn'); }
+      }
+    };
+  }
+
+  // ================= Go模試 =================
+  // 偏差値：どの教科も平均55点を偏差値50とする（devOf）。合計偏差値は、使う教科の平均点から出す。
+  // 3教科（国・数・英）の学校は3教科、4教科（国・数・英・理）の学校は4教科、それ以外は5教科で判定する
+  const GO_SET = { 3: ['ja', 'en', 'ma'], 4: ['ja', 'en', 'ma', 'sc'], 5: GO_ORDER };
+  const GO_SET_TXT = { 3: '3教科（国・数・英）', 4: '4教科（国・数・英・理）', 5: '5教科' };
+  // 判定：あなたの偏差値 − 志望校の偏差値（例：40 − 45 ＝ −5 → B-）
+  const GO_GRADES = [[6, 'A+'], [3, 'A'], [0, 'A-'], [-2, 'B+'], [-4, 'B'], [-6, 'B-'], [-8, 'C+'], [-10, 'C'], [-12, 'C-'], [-15, 'D']];
+  const goGrade = d => { for (const [t, g] of GO_GRADES) if (d >= t - 1e-9) return g; return 'E'; };
+  const goBand = g => g.charAt(0);
+  const GO_BAND_TXT = { A: '合格圏', B: 'あと少しで合格圏', C: '努力圏', D: 'がんばりが必要', E: 'いまから伸ばそう' };
+  // 100点満点にそろえた点（どの教科も100点満点だが、念のため）
+  const go100 = r => { const ex = examById(r.id); return ex && ex.total ? r.sc * 100 / ex.total : r.sc; };
+  const goScores = a => { const sc = {}; (a.subs || []).forEach(r => { const ex = examById(r.id); if (ex) sc[ex.sub] = go100(r); }); return sc; };
+  const goDev = (a, n) => { const sc = goScores(a); const ks = GO_SET[n] || GO_SET[5]; return devOf(sum(ks.map(k => sc[k] || 0)) / ks.length); };
+  const goSetOf = s => (s && (s.subj === 3 || s.subj === 4) ? s.subj : 5);
+  function goJudge(a, s) { const n = goSetOf(s); const my = goDev(a, n); const need = schDev(s); const d = Math.round((my - need) * 10) / 10; return { n, my, need, d, g: goGrade(d) }; }
+  const goGradeTag = (g, big) => `<span class="gor-g b${goBand(g)}${big ? ' big' : ''}">${g}</span>`;
+
+  function goRun(mid) {
+    const m = goById(mid); if (!m || !me || examOn()) return;
+    let a = goAtt(mid);
+    if (!a) { S.exam.go = S.exam.go || {}; a = S.exam.go[mid] = { mid, t: Date.now(), subs: [], fin: null }; }
+    const k = a.subs.length; if (k >= m.subs.length) return;
+    const ex = examById(m.subs[k]); const now = Date.now();
+    S.exam.cur = { id: ex.id, start: now, end: now + ex.min * 60000, i: 0, ans: {}, go: mid };
+    save(); SG.store.flush();
+    goCd = null; xu = xuNew(); xw = null; xr.open = false;
+    document.querySelectorAll('.modal-bg').forEach(md => md.remove());
+    hist = []; cur = { name: 'examRun', p: {} }; render(); window.scrollTo(0, 0);
+    beep('start');
+  }
+  function goTick() {
+    if (cur.name !== 'goNext' || !goCd || cur.p.mid !== goCd.mid) { goCd = null; return; }
+    const sec = Math.max(0, Math.ceil((goCd.until - Date.now()) / 1000));
+    document.querySelectorAll('[data-x="gocd"]').forEach(n => { n.textContent = sec; });
+    if (sec <= 0 && !document.hidden && !document.querySelector('.modal-bg')) goRun(goCd.mid);
+  }
+  // 教科の流れ（国 → 英 → 数 → 理 → 社）。済んだ教科・いまの教科・これからの教科
+  const goFlow = (m, a, now) => `<div class="xgo-flow" role="list" aria-label="教科の順番">${m.subs.map((id, i) => {
+      const ex = examById(id); const done = a && i < a.subs.length; const on = i === now;
+      return `${i ? '<i class="xgo-ar" aria-hidden="true">›</i>' : ''}<span role="listitem" class="xgo-c${done ? ' done' : ''}${on ? ' on' : ''}" style="--sc:${subColor(ex.sub)};--si:${subInk(ex.sub)}" aria-label="${subName(ex.sub)}${done ? '（終わり）' : on ? '（次）' : ''}">${done ? ICON.check : SG.SUBJ[ex.sub].short}</span>`;
+    }).join('')}</div>`;
+
+  // ---------- 入試タブの Go模試 のカード ----------
+  function goCard(m) {
+    const a = goAtt(m.id); const k = a ? a.subs.length : 0; const run = !!(S.exam.cur && S.exam.cur.go === m.id);
+    const totalMax = sum(m.subs.map(id => examById(id).total));
+    let st, btn;
+    if (a && a.fin) {
+      const s1 = mySchools().find(Boolean); const j = s1 ? goJudge(a, s1) : null;
+      st = `<div class="xgo-res"><div><small>合計</small><b>${sum(a.subs.map(r => r.sc))}<small>/${totalMax}</small></b></div><div><small>5教科 偏差値</small><b>${goDev(a, 5)}</b></div>${j ? `<div><small>${esc(s1.n)}</small>${goGradeTag(j.g)}</div>` : ''}</div>`;
+      btn = `<button class="btn primary block" data-act="goRes" data-m="${m.id}">${ICON.chart}結果と見直し</button>`;
+    } else if (a || run) {
+      st = `<p class="xgo-st">${ICON.timer}<span>とちゅうです。次は<b>${subName(examById(m.subs[k]).sub)}</b>から（もどることはできません）</span></p>`;
+      btn = `<button class="btn primary block" data-act="goCont" data-m="${m.id}">${ICON.play}続きを受ける</button>`;
+    } else {
+      st = '<p class="xgo-st">まだ受けていません。<b>1回だけ</b>受けられます。</p>';
+      btn = `<button class="btn primary block" data-act="goTake" data-m="${m.id}">${ICON.pen}Go模試を受ける</button>`;
+    }
+    return `<article class="card xgo">
+        <div class="xgo-top"><span class="xgo-ic" aria-hidden="true">GO</span><div class="grow"><h2 class="xc-t">${esc(m.title)}</h2><div class="meta"><span class="tag">中3</span><span class="tag">5教科</span><span class="tag">各45分</span><span class="tag">${totalMax}点満点</span><span class="tag warn">1回だけ</span></div></div></div>
+        ${goFlow(m, a, a && !a.fin ? k : -1)}
+        ${st}
+        ${btn}
+      </article>`;
+  }
+  function goSection() {
+    const list = GOM.filter(goOpen); const soon = GOM.filter(m => !goOpen(m));
+    if (!list.length && !soon.length) return '';
+    return `<div class="sec-title" id="xgo">${ICON.medal}Go模試<span class="tag xs-recx">本番形式</span></div>
+      <p class="sub xcat-sub">これまでの私立・公立の入試の形をまとめた、本番と同じ流れの模試だよ。国語 → 英語 → 数学 → 理科 → 社会を、45分ずつ続けて受けるよ。</p>
+      ${list.map(goCard).join('')}
+      ${soon.length ? `<p class="sub xgo-soon">${ICON.lock}${soon.map(m => `${esc(m.title)}は、${m.open[1] + 1}月${m.open[2] > 1 ? m.open[2] + '日' : ''}になると受けられるようになります。`).join('')}</p>` : ''}`;
+  }
+
+  // ---------- Go模試を受ける前に ----------
+  function goWarn(p) {
+    const m = goById(p.mid); if (!m || !isG3() || !goOpen(m)) return examScr();
+    const a = goAtt(m.id); if (a) return a.fin ? goResult(p) : goNext(p);
+    if (!xw || xw.go !== m.id) xw = { go: m.id, bat: null, conf: false };
+    const b = xw.bat; const batOk = !!b && (b.api ? b.level >= BAT_MIN : xw.conf);
+    let bat;
+    if (!b) bat = `<div class="xbat"><span class="xbat-ic">${batSvg(null)}</span><span class="grow"><b>充電を確認しています…</b></span></div>`;
+    else if (b.api) bat = `<div class="xbat ${batOk ? 'ok' : 'ng'}"><span class="xbat-ic">${batSvg(b.level)}</span><span class="grow"><b>端末の充電：${Math.round(b.level * 100)}%${b.charging ? '（充電中）' : ''}</b><small>${batOk ? '50%以上あるので、受けられます（充電しながら受けるのがおすすめ）' : '50%以上に充電してから受けてください'}</small></span></div>`;
+    else bat = `<div class="xbat"><span class="xbat-ic">${batSvg(null)}</span><span class="grow"><b>この端末では、充電の残りをアプリから確認できません</b><small>画面の上などで充電の残りを確かめてください</small></span></div><button class="xcheck ${xw.conf ? 'on' : ''}" data-act="conf" aria-pressed="${xw.conf}"><i>${ICON.check}</i><span>端末の充電が50%以上あることを確認しました</span></button>`;
+    const mins = sum(m.subs.map(id => examById(id).min));
+    const body = `
+      <section class="xwarn" role="alert">
+        <div class="xw-title">${ICON.alert}<span>【Go模試の注意】</span></div>
+        <ul>
+          <li>国語 → 英語 → 数学 → 理科 → 社会 の順に、1教科45分ずつ続けて受けます。（全部で${Math.floor(mins / 60)}時間${mins % 60 ? (mins % 60) + '分' : ''}）</li>
+          <li>45分たつと、自動で次の教科に進みます。早く終わったときは次の教科に進めますが、<b>前の教科にはもどれません</b>。</li>
+          <li><b>Go模試は1回しか受けられません。</b>終わったあとの見直しは、何回でもできます。</li>
+          <li>このアプリから出ると、その教科はそこで終わりになります。</li>
+          <li>必ず端末の充電が50%以上であること。（長い時間なので、充電しながら受けるのがおすすめ）</li>
+        </ul>
+      </section>
+      <section class="card tight xw-ex"><b>【${esc(m.title)}】</b>${goFlow(m, null, -1)}<p class="sub">結果では、5教科の合計点・偏差値と、登録した志望校の判定（E〜A+）が出ます。テスト中は、答えが合っているかは表示されません。答えの入れ方は、ふだんの入試問題と同じです（国語の抜き出しは、本文全体から選びます）。</p></section>
+      ${bat}
+      <button class="btn primary block xstart" data-act="start" ${batOk ? '' : 'disabled'}>${ICON.play}理解して始めます</button>
+      <button class="btn ghost block" data-act="back" style="margin-top:8px">やめる</button>`;
+    const begin = () => modal({ title: 'Go模試を始めますか？', body: `<p>始めると、国語の45分がスタートします。<b>Go模試は1回しか受けられません。</b></p>`, buttons: [{ label: '始める', cls: 'primary', act: () => { goRun(m.id); } }, { label: 'やめる' }] });
+    return {
+      html: layout({ title: 'Go模試を受ける前に', back: true, body, nav: false, right: '' }), docTitle: 'Go模試',
+      h: {
+        conf() { xw.conf = !xw.conf; beep('tap'); render(); },
+        start() {
+          if (xw.bat && xw.bat.api) {
+            readBattery().then(r => {
+              if (!xw) return; xw.bat = r;
+              if (r.api && r.level < BAT_MIN) { toast('充電が50%未満のため、Go模試を受けられません'); render(); return; }
+              begin();
+            });
+          } else begin();
+        }
+      },
+      after() { if (!xw.bat) readBattery().then(r => { if (!xw || xw.go !== m.id) return; xw.bat = r; if (cur.name === 'goWarn') render(); }); }
+    };
+  }
+
+  // ---------- 教科と教科のあいだ ----------
+  function goNext(p) {
+    const m = goById(p.mid); const a = m && goAtt(m.id);
+    if (!m || !a || !isG3()) return examScr();
+    if (a.fin) return goResult(p);
+    const k = a.subs.length; const prev = a.subs[k - 1]; const pex = prev && examById(prev.id); const nx = examById(m.subs[k]);
+    const cd = goCd && goCd.mid === m.id ? Math.max(0, Math.ceil((goCd.until - Date.now()) / 1000)) : null;
+    const how = !prev ? '' : prev.reason === 'left' ? `<p class="xgo-left">${ICON.alert}<span>アプリから出たので、${subName(pex.sub)}はそこで終わりになりました。</span></p>` : prev.reason === 'time' ? `<p class="sub xgo-how">${subName(pex.sub)}は時間になったので、自動で提出しました。</p>` : '';
+    const body = `
+      <section class="card xgo-nx">
+        <p class="xgo-k">${esc(m.title)}</p>
+        ${goFlow(m, a, k)}
+        ${prev ? `<h2 class="xgo-end">${subName(pex.sub)} おわり！</h2>` : ''}
+        ${how}
+        <div class="xgo-next" style="--sc:${subColor(nx.sub)};--si:${subInk(nx.sub)}"><span class="xgo-big">${SG.SUBJ[nx.sub].short}</span><div class="grow"><small>次の教科（${k + 1} / ${m.subs.length}）</small><b>${subName(nx.sub)}</b><span>${nx.min}分・${nx.total}点・大問${nx.parts.length}</span></div></div>
+        ${cd !== null ? `<p class="xgo-cd" role="timer"><b data-x="gocd">${cd}</b>秒後に、自動で${subName(nx.sub)}が始まります</p>` : ''}
+        <button class="btn primary block xstart" data-act="goNow">${ICON.play}${cd !== null ? 'すぐに始める' : `${subName(nx.sub)}を始める`}</button>
+        <p class="sub xgo-nb">点数は、5教科がぜんぶ終わってから出ます。前の教科にはもどれません。</p>
+        ${cd === null ? '<button class="btn ghost block" data-act="goLater" style="margin-top:10px">あとで続ける（入試トップへ）</button>' : ''}
+      </section>
+      ${fuwa(cd !== null ? 'ひと息ついて…次もがんばろう…！' : '準備ができたら始めよう…。始めたら45分だよ…', cd !== null ? 'fight' : 'smile')}`;
+    return {
+      html: layout({ title: 'Go模試', body, nav: false, right: '' }), docTitle: 'Go模試',
+      h: { goNow() { goRun(m.id); }, goLater() { goCd = null; go('exam'); } },
+      after() { if (a.nb) setTimeout(() => { const aa = goAtt(m.id); if (aa && aa.nb && !document.hidden && cur.name === 'goNext') { delete aa.nb; save(); } }, 1500); }
+    };
+  }
+
+  // ---------- Go模試の結果（判定・教科別・見直し） ----------
+  const goR = { mid: null, open: -1 };
+  function goResult(p) {
+    const m = goById(p.mid); const a = m && goAtt(m.id);
+    if (!m || !a || !isG3()) return examScr();
+    if (!a.fin) return goNext(p);
+    if (goR.mid !== m.id) { goR.mid = m.id; goR.open = -1; }
+    const total = sum(a.subs.map(r => r.sc)); const totalMax = sum(m.subs.map(id => examById(id).total));
+    const d5 = goDev(a, 5), d3 = goDev(a, 3);
+    const regs = mySchools().map((s, i) => (s ? { s, i } : null)).filter(Boolean);
+    const js = regs.map(({ s, i }) => ({ s, i, j: goJudge(a, s) }));
+    const goal = goalOf();
+    // 志望校の判定
+    const judge = js.length ? js.map(({ s, i, j }) => `<div class="gor-jr">
+        <span class="xs-rk r${i + 1}">${i + 1}</span>
+        <div class="gor-jm"><b>${esc(schName(s))}</b><small>偏差値 ${schDevTxt(s)}・${GO_SET_TXT[j.n]}で判定</small><small class="gor-jd">あなた ${j.my}（${j.d >= 0 ? '+' : '−'}${Math.abs(j.d)}）・${GO_BAND_TXT[goBand(j.g)]}</small></div>
+        ${goGradeTag(j.g, true)}
+      </div>`).join('')
+      : goal !== null ? (() => { const d = Math.round((d5 - goal) * 10) / 10; const g = goGrade(d); return `<div class="gor-jr"><span class="xs-rk">目</span><div class="gor-jm"><b>目標の偏差値 ${goal}</b><small>5教科で判定</small><small class="gor-jd">あなた ${d5}（${d >= 0 ? '+' : '−'}${Math.abs(d)}）・${GO_BAND_TXT[goBand(g)]}</small></div>${goGradeTag(g, true)}</div>`; })()
+        : '<p class="sub" style="margin:4px 2px">志望校を登録すると、E〜A+の判定が出ます。</p>';
+    const top = js[0];
+    const face = top ? ({ A: 'sparkle', B: 'smile', C: 'fight', D: 'question', E: 'cry' }[goBand(top.j.g)]) : d5 >= 60 ? 'sparkle' : d5 >= 50 ? 'smile' : 'fight';
+    const msg = top ? ({ A: `${top.s.n}は${top.j.g}判定…！すごい…！この調子で本番もいこう…`, B: `${top.s.n}は${top.j.g}判定…。あと少しだよ…！まちがえたところを見直そう…`, C: `${top.s.n}は${top.j.g}判定…。苦手な教科を1つずつ減らしていこう…`, D: `${top.s.n}は${top.j.g}判定…。いまから伸ばせば、まだ間に合うよ…`, E: `${top.s.n}は${top.j.g}判定…。くやしいけど、見直しでいちばん伸びるよ…` }[goBand(top.j.g)])
+      : `5教科の偏差値は${d5}だよ…。志望校を登録すると、判定が出るよ…`;
+    // 教科別
+    const subs = a.subs.map((r, k) => {
+      const ex = examById(r.id); const items = exItems(ex); const open = goR.open === k;
+      const reasonTag = r.reason === 'left' ? '<span class="tag ng">アプリから出た</span>' : r.reason === 'time' ? '<span class="tag warn">時間切れ</span>' : '<span class="tag ok">提出</span>';
+      const parts = open ? `<div class="gor-pt">${ex.parts.map((pp, pi) => { const mx = sum(items.filter(y => y.pi === pi).map(y => exMax(y.it))); const v = (r.per || [])[pi] || 0; return `<div class="xpr"><span class="xpr-l"><b>大問${pp.no}</b><small>${esc(pp.title)}</small></span><div class="bar"><i style="width:${pct(v, mx)}%"></i></div><span class="xpr-v">${v}<small>/${mx}</small></span></div>`; }).join('')}</div>` : '';
+      return `<section class="card tight gor-s${open ? ' open' : ''}">
+          <div class="gor-sh"><span class="xa-ic" style="background:${subColor(ex.sub)};color:${subInk(ex.sub)}">${SG.SUBJ[ex.sub].short}</span><div class="grow"><b>${subName(ex.sub)}${reasonTag}</b><small>偏差値 ${devOf(go100(r))}・${exDur(r.used)}・回答 ${r.done}/${items.length}問</small></div><b class="gor-sc">${r.sc}<small>/${ex.total}</small></b></div>
+          <div class="xa-bar"><i style="width:${Math.max(r.sc, 1)}%;background:${subColor(ex.sub)}"></i></div>
+          <button class="btn sm block gor-ob" data-act="goOpen" data-k="${k}" aria-expanded="${open}">${ICON.eye}${open ? `${subName(ex.sub)}の見直しをとじる` : `${subName(ex.sub)}を見直す（解答と解説）`}</button>
+          ${parts}
+        </section>${open ? exDetail(ex, r.ans) : ''}`;
+    }).join('');
+    const body = `
+      <section class="card xres gor-hero">
+        <div class="sub">【${esc(m.title)}】${exWhen(a.t)}</div>
+        <div class="xres-sc"><b>${total}</b><span>/ ${totalMax}点</span></div>
+        <div class="gor-dv"><div><small>5教科 偏差値</small><b>${d5}</b></div><div><small>3教科（国・数・英）偏差値</small><b>${d3}</b></div></div>
+      </section>
+      ${fuwa(msg, face)}
+      <div class="sec-title">${ICON.school}志望校判定</div>
+      <section class="card tight gor-j">${judge}
+        <div class="gor-scale" aria-label="判定の見方">${['E', 'D', 'C-', 'C', 'C+', 'B-', 'B', 'B+', 'A-', 'A', 'A+'].map(g => `<span class="b${goBand(g)}">${g}</span>`).join('')}</div>
+        <p class="gor-how">判定は「あなたの偏差値 − 志望校の偏差値」の差で決まります。0以上でA-、+3以上でA、+6以上でA+。−2までB+、−4までB、−6までB-、−8までC+、−10までC、−12までC-、−15までD、それより下はE。</p>
+        ${regs.length < 3 ? `<button class="btn ghost sm block" data-act="goSch">${ICON.school}志望校を${regs.length ? 'ふやす・変える' : '登録する'}</button>` : ''}
+      </section>
+      <div class="sec-title">${ICON.chart}教科別の結果と見直し</div>
+      ${subs}
+      <p class="sub xa-note">※偏差値は、どの教科も平均55点を偏差値50（1点＝約0.67）とした目安です。合計の偏差値は、使う教科の平均点から出しています。志望校の偏差値に幅があるときは、高いほうで判定しています。いまの志望校で判定するので、志望校を変えると判定も変わります。</p>
+      <button class="btn block" data-act="top" style="margin-top:12px">入試トップへ</button>`;
+    return {
+      html: layout({ title: 'Go模試の結果', body, right: '' }), docTitle: 'Go模試の結果',
+      after() { if (a.nb) setTimeout(() => { const aa = goAtt(m.id); if (aa && aa.nb && !document.hidden && cur.name === 'goResult') { delete aa.nb; save(); } }, 1500); },
+      h: {
+        goOpen(b) {
+          const k = +b.dataset.k; goR.open = goR.open === k ? -1 : k; render();
+          const el = app.querySelectorAll('.gor-s')[k]; if (el) el.scrollIntoView({ block: 'start' });
+        },
+        goSch() { go('examSchool', { slot: Math.max(0, Math.min(2, regs.length)) }); },
+        top() { go('exam'); }
       }
     };
   }
@@ -2721,7 +3023,7 @@
   }
 
   // ================= boot =================
-  const SCREENS = { title: titleScr, login: loginScr, signup: signupScr, terms: termsScr, tutorial, home, study, understand, quiz: quizScreen, result, weak, weakUnit, timer, schedule, settings, profile: profileScr, exam: examScr, examIntro, examSchool, examWarn, examRun, examResult };
+  const SCREENS = { title: titleScr, login: loginScr, signup: signupScr, terms: termsScr, tutorial, home, study, understand, quiz: quizScreen, result, weak, weakUnit, timer, schedule, settings, profile: profileScr, exam: examScr, examIntro, examSchool, examWarn, examRun, examResult, goWarn, goNext, goResult };
   // 「ログインしたままにする」のアカウント、またはこのタブでログイン中のアカウントに自動で入る
   (function autoLogin() {
     const id = ACC.keep || sesGet(); const a = id && accFind(id);
