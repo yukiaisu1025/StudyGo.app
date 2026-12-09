@@ -1117,7 +1117,9 @@ main.xmain.kb-on.ka { padding-bottom: calc(350px + env(safe-area-inset-bottom));
 .sotb.cu td:last-child { text-align: center; }
 
 /* ===== 志望校（入試タブ・v1.2.0） ===== */
-.xs-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.xs-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 12px; }
+.xs-head .grow { min-width: 168px; }
+.xs-head > .tag { margin-left: auto; }
 .xs-head b { display: block; font-size: 17px; font-weight: 900; }
 .xs-head small { display: block; color: var(--tx2); font-size: 12px; font-weight: 700; }
 .xs-rk { width: 30px; height: 30px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 900; font-size: 14px; font-variant-numeric: tabular-nums; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .16); }
