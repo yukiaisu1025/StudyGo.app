@@ -820,52 +820,171 @@
       const n = Math.floor(i / 10); const pf = pfs[n % pfs.length]; const bl = pf.blanks[Math.floor(n / pfs.length) % 2];
       return Q({ tag: '相似の証明', mode: 'choice', q: `次の証明の（${bl[0]}）にあてはまるものを選びなさい。\n${pf.text}`, fig: pf.fig, a: bl[1], ch: bl[2], hint: '等しい角を2組見つけるのが相似の証明の基本だよ…', exp: `（${bl[0]}）は「${bl[1]}」` });
     }
+    // ---- 三角形と比の定理（2段階） ----
     if (k === 3) {
-      const ad = R.int(2, 6), db = R.int(1, 5), m = R.int(1, 3);
-      const ae = ad * m, ec = db * m;
-      const fig = { t: 'poly', P: { A: [130, 15], B: [30, 200], C: [240, 200], D: [130 - 100 * ad / (ad + db), 15 + 185 * ad / (ad + db)], E: [130 + 110 * ad / (ad + db), 15 + 185 * ad / (ad + db)] }, S: ['AB', 'BC', 'CA', 'DE'], par: ['DE', 'BC'], L: { AD: String(ad), DB: String(db), AE: String(ae), EC: 'x' } };
-      return Q({ tag: '平行線と線分の比', q: '右の図で DE ∥ BC のとき、x の値を求めなさい。', fig, a: String(ec), ch: ndN(ec, R, [ae * ad / db | 0, ae + db]), hint: 'AD : DB = AE : EC だよ…', exp: `${ad} : ${db} = ${ae} : x → x = ${ec}` });
+      const t = Math.floor(i / 10) % 3;
+      if (t === 0) {
+        const ad = R.int(2, 6), db = R.int(1, 5), m = R.int(1, 3);
+        const de = ad * m, bc = (ad + db) * m;
+        const fig = { t: 'poly', P: { A: [130, 15], B: [30, 200], C: [240, 200], D: [130 - 100 * ad / (ad + db), 15 + 185 * ad / (ad + db)], E: [130 + 110 * ad / (ad + db), 15 + 185 * ad / (ad + db)] }, S: ['AB', 'BC', 'CA', 'DE'], par: ['DE', 'BC'], L: { AD: String(ad), DB: String(db), DE: String(de), BC: 'x' }, in: { DE: 1 } };
+        return Q({ tag: '三角形と比の定理', q: '右の図で DE ∥ BC のとき、x の値を求めなさい。', fig, a: String(bc), ch: uniq([de * db / ad, de + db, de * (ad + db) / db].map(v => +v.toFixed(2)).filter(v => v !== bc && v > 0).map(String)).slice(0, 3), hint: 'AD : AB = DE : BC だよ…AB = AD + DB をわすれずに…', exp: `AB = ${ad} + ${db} = ${ad + db}。${ad} : ${ad + db} = ${de} : x → x = ${bc}` });
+      }
+      if (t === 1) {
+        // 角の二等分線と比：BD : DC = AB : AC
+        const pr = [[3, 2], [4, 3], [5, 3], [5, 4], [5, 2], [7, 4]][Math.floor(i / 30) % 6];
+        const [p, q] = pr; const m = R.int(2, 3), kk = m - 1 || 1;
+        const c = p * m, b = q * m, a = (p + q) * kk, bd = p * kk;
+        const s = 220 / a; const ax = (c * c - b * b + a * a) / (2 * a), ay = Math.sqrt(Math.max(1, c * c - ax * ax));
+        const B = [20, 20 + ay * s], C = [20 + a * s, 20 + ay * s], A = [20 + ax * s, 20], D = [20 + bd * s, 20 + ay * s];
+        const r1 = v => Math.round(v * 10) / 10;
+        const fig = { t: 'poly', P: { A: A.map(r1), B: B.map(r1), C: C.map(r1), D: D.map(r1) }, S: ['AB', 'BC', 'CA', 'AD'], A: [['A', 'B', 'D', '○', 20], ['A', 'D', 'C', '○', 26]], L: { AB: String(c), AC: String(b), BD: 'x' }, lp: { D: [0, 1] } };
+        return Q({ tag: '三角形の角の二等分線と比', q: `右の図の △ABC で、AD は ∠A の二等分線です。BC = ${a} cm のとき、x の値を求めなさい。`, fig, a: String(bd), ch: uniq([a - bd, a / 2, q * kk + 1, bd + 1].filter(v => v !== bd && v > 0).map(String)).slice(0, 3), hint: '角の二等分線は、向かい合う辺を AB : AC に分けるよ…BD : DC = AB : AC…', exp: `BD : DC = AB : AC = ${c} : ${b} = ${p} : ${q}。BD = ${a} × ${p}/${p + q} = ${bd}` });
+      }
+      // 平行線と線分の比（3本の平行線）
+      const a = R.int(2, 6), bb = R.int(2, 7), m = R.pick([1.5, 2, 3]);
+      const c = a * m; const x = bb * m;
+      if (!Number.isInteger(c) || !Number.isInteger(x)) return U['m3-geo'](i + 10 * 31, R);
+      const y0 = 26, y1 = y0 + 70, y2 = y1 + 70 * bb / a;
+      const L1 = y => [50 + (y - y0) * 0.35, y], L2 = y => [230 - (y - y0) * 0.55, y];
+      const r1 = v => Math.round(v * 10) / 10;
+      const fig = { t: 'poly', P: { A: L1(y0).map(r1), B: L1(y1).map(r1), C: L1(y2).map(r1), D: L2(y0).map(r1), E: L2(y1).map(r1), F: L2(y2).map(r1) }, S: ['AC', 'DF'], X: [[20, y0, 270, y0], [20, y1, 270, y1], [20, r1(y2), 270, r1(y2)]], L: { AB: String(a), BC: String(bb), DE: String(c), EF: 'x' }, in: { AB: 1, BC: 1 } };
+      return Q({ tag: '平行線と線分の比', q: '右の図で、3本の直線 ℓ、m、n は平行です。x の値を求めなさい。（上から ℓ、m、n）', fig, a: String(x), ch: uniq([c * a / bb, c + bb - a, bb * a / c, c + bb, x + 1, x * 2].filter(v => Number.isInteger(v) && v !== x && v > 0).map(String)).slice(0, 3), hint: '平行線にはさまれた線分の比は等しいよ…AB : BC = DE : EF…', exp: `${a} : ${bb} = ${c} : x → x = ${x}` });
     }
+    // ---- 中点連結定理（2段階） ----
     if (k === 4) {
-      const ad = R.int(2, 6), db = R.int(1, 4), k2 = R.int(1, 3);
-      const bc = (ad + db) * k2, de = ad * k2;
-      const fig = { t: 'poly', P: { A: [130, 15], B: [30, 200], C: [240, 200], D: [130 - 100 * ad / (ad + db), 15 + 185 * ad / (ad + db)], E: [130 + 110 * ad / (ad + db), 15 + 185 * ad / (ad + db)] }, S: ['AB', 'BC', 'CA', 'DE'], par: ['DE', 'BC'], L: { AD: String(ad), DB: String(db), BC: String(bc), DE: 'x' }, in: { DE: 1 } };
-      return Q({ tag: '平行線と線分の比', q: '右の図で DE ∥ BC のとき、x の値を求めなさい。', fig, a: String(de), ch: ndN(de, R, [bc * ad / db | 0, bc - db]), hint: 'AD : AB = DE : BC だよ…AB = AD + DB に注意…', exp: `${ad} : ${ad + db} = x : ${bc} → x = ${de}` });
+      const t = Math.floor(i / 10) % 4;
+      if (t === 0) {
+        const ac = R.int(4, 12) * 2, bd = R.int(4, 12) * 2; const per = ac + bd;
+        const P0 = { A: [70, 18], B: [18, 150], C: [196, 196], D: [262, 54] };
+        const mid = (p, q) => [(P0[p][0] + P0[q][0]) / 2, (P0[p][1] + P0[q][1]) / 2];
+        const fig = { t: 'poly', P: Object.assign({}, P0, { P: mid('A', 'B'), Q: mid('B', 'C'), R: mid('C', 'D'), S: mid('D', 'A') }), S: ['AB', 'BC', 'CD', 'DA', 'PQ', 'QR', 'RS', 'SP', 'AC', 'BD'], dash: ['AC', 'BD'] };
+        return Q({ tag: '中点連結定理', q: `右の図の四角形 ABCD で、点 P、Q、R、S はそれぞれ辺 AB、BC、CD、DA の中点です。対角線 AC = ${ac} cm、BD = ${bd} cm のとき、四角形 PQRS の周の長さを求めなさい。`, fig, a: per + 'cm', acc: [String(per)], ch: uniq([per * 2, per / 2, ac * bd / 4, ac + bd / 2].filter(v => v !== per && Number.isInteger(v)).map(v => v + 'cm')).slice(0, 3), hint: '△ABC で PQ = ½AC、△ACD で SR = ½AC…BD についても同じように考えよう…', exp: `中点連結定理より PQ = SR = ${ac} ÷ 2 = ${ac / 2}、PS = QR = ${bd} ÷ 2 = ${bd / 2}。周の長さは (${ac / 2} + ${bd / 2}) × 2 = ${per} cm` });
+      }
+      const ad = R.int(2, 8) * 2, bc = ad + R.int(2, 6) * 2;
+      const TP = { A: [80, 20], D: [200, 20], B: [20, 170], C: [260, 170], M: [50, 95], N: [230, 95] };
+      if (t === 1) {
+        const mn = (ad + bc) / 2;
+        const fig = { t: 'poly', P: TP, S: ['AD', 'BC', 'AB', 'DC', 'MN'], par: ['AD', 'BC'], T: { AM: 1, MB: 1, DN: 2, NC: 2 }, L: { AD: String(ad), BC: String(bc), MN: 'x' }, in: { MN: 1 } };
+        return Q({ tag: '中点連結定理（台形）', q: '右の図で、AD ∥ BC の台形 ABCD の辺 AB、DC の中点をそれぞれ M、N とします。x の値を求めなさい。', fig, a: String(mn), ch: uniq([bc / 2, ad + bc, bc - ad, (bc - ad) / 2].filter(v => v !== mn).map(String)).slice(0, 3), hint: '対角線 AC をひいて、△ABC と △CDA で中点連結定理を使おう…', exp: `AC と MN の交点を Q とすると、MQ = ${bc} ÷ 2 = ${bc / 2}、QN = ${ad} ÷ 2 = ${ad / 2}。x = ${bc / 2} + ${ad / 2} = ${mn}` });
+      }
+      if (t === 2) {
+        const pq = (bc - ad) / 2;
+        const fig = { t: 'poly', P: Object.assign({}, TP, { P: [110, 95], Q: [170, 95] }), S: ['AD', 'BC', 'AB', 'DC', 'MN', 'AC', 'BD'], par: ['AD', 'BC'], T: { AM: 1, MB: 1, DN: 2, NC: 2 }, L: { AD: String(ad), BC: String(bc) }, lp: { P: [-0.4, -1], Q: [0.4, -1] } };
+        return Q({ tag: '中点連結定理（台形）', q: '右の図で、AD ∥ BC の台形 ABCD の辺 AB、DC の中点を M、N とし、MN と対角線 BD、AC との交点をそれぞれ P、Q とします。PQ の長さを求めなさい。', fig, a: pq + 'cm', acc: [String(pq)], ch: uniq([(ad + bc) / 2, bc - ad, ad / 2, bc / 2].filter(v => v !== pq).map(v => v + 'cm')).slice(0, 3), hint: 'MQ は △ABC、MP は △ABD で中点連結定理を使うと求められるよ…PQ = MQ − MP…', exp: `MQ = ${bc} ÷ 2 = ${bc / 2}、MP = ${ad} ÷ 2 = ${ad / 2}。PQ = ${bc / 2} − ${ad / 2} = ${pq} cm` });
+      }
+      const ab = R.int(5, 12), bc2 = R.int(6, 13), ca = R.int(Math.abs(ab - bc2) + 2, ab + bc2 - 2); const tot = ab + bc2 + ca;
+      const half = tot / 2;
+      const fig = { t: 'poly', P: { A: [120, 15], B: [20, 190], C: [260, 190], D: [70, 102.5], E: [190, 102.5], F: [140, 190] }, S: ['AB', 'BC', 'CA', 'DE', 'EF', 'FD'], T: { AD: 1, DB: 1, AE: 2, EC: 2, BF: 3, FC: 3 }, lp: { F: [0, 1] } };
+      return Q({ tag: '中点連結定理', q: `右の図の △ABC で、点 D、E、F はそれぞれ辺 AB、AC、BC の中点です。AB = ${ab} cm、BC = ${bc2} cm、CA = ${ca} cm のとき、△DEF の周の長さを求めなさい。`, fig, a: half + 'cm', acc: [String(half)], ch: uniq([tot, tot / 4, half + 1].filter(v => v !== half).map(v => v + 'cm')).slice(0, 3), hint: 'DE、EF、FD は、それぞれ向かい合う辺の半分だよ…', exp: `DE = ${bc2}/2、EF = ${ab}/2、FD = ${ca}/2 なので、周の長さは (${ab} + ${bc2} + ${ca}) ÷ 2 = ${half} cm` });
     }
+    // ---- 相似比と面積比・体積比（2段階） ----
     if (k === 5) {
       const t = Math.floor(i / 10) % 4;
-      if (t === 0) { const bc = R.int(3, 12) * 2; const fig = { t: 'poly', P: { A: [130, 15], B: [30, 200], C: [240, 200], M: [80, 107.5], N: [185, 107.5] }, S: ['AB', 'BC', 'CA', 'MN'], T: { AM: 1, MB: 1, AN: 2, NC: 2 }, L: { BC: String(bc), MN: 'x' }, in: { MN: 1 } }; return Q({ tag: '中点連結定理', q: '右の図で、M、N はそれぞれ辺 AB、AC の中点です。x の値を求めなさい。', fig, a: String(bc / 2), ch: ndN(bc / 2, R, [bc, bc * 2]), hint: '中点連結定理：MN ∥ BC、MN = ⟦1|2⟧BC だよ…', exp: `MN = ${bc} ÷ 2 = ${bc / 2}` }); }
-      const a = R.int(1, 4), b = a + R.int(1, 3); const S = R.int(2, 6) * a * a;
-      if (t === 1) return Q({ tag: '相似比と面積比・体積比', q: `相似比が ${a} : ${b} の2つの三角形があります。面積比を求めなさい。`, a: `${a * a} : ${b * b}`, acc: [`${a * a}:${b * b}`], ch: [`${a} : ${b}`, `${a * a * a} : ${b * b * b}`, `${2 * a} : ${2 * b}`], hint: '相似比が m : n なら面積比は m² : n² だよ…', exp: `${a}² : ${b}² = ${a * a} : ${b * b}` });
-      if (t === 2) return Q({ tag: '相似比と面積比・体積比', q: `相似比が ${a} : ${b} の2つの立体があります。体積比を求めなさい。`, a: `${a ** 3} : ${b ** 3}`, acc: [`${a ** 3}:${b ** 3}`], ch: [`${a} : ${b}`, `${a * a} : ${b * b}`, `${3 * a} : ${3 * b}`], hint: '相似比が m : n なら体積比は m³ : n³ だよ…', exp: `${a}³ : ${b}³ = ${a ** 3} : ${b ** 3}` });
-      const big = S / (a * a) * b * b;
-      return Q({ tag: '相似比と面積比・体積比', q: `相似比が ${a} : ${b} の2つの相似な図形があり、小さいほうの面積は ${S} cm² です。大きいほうの面積を求めなさい。`, a: big + 'cm²', acc: [String(big), big + 'cm2'], ch: [S / a * b, S * b, big + S].filter(v => v !== big).map(v => v + 'cm²'), hint: '面積比は相似比の2乗だよ…', exp: `${a * a} : ${b * b} = ${S} : x → x = ${big}` });
+      const a = R.int(1, 4), b = a + R.int(1, 3);
+      if (t === 0) {
+        const S = R.int(1, 5) * a * a; const big = S / (a * a) * b * b; const trap = big - S;
+        const fig = { t: 'poly', P: { A: [130, 15], B: [30, 200], C: [240, 200], D: [130 - 100 * a / b, 15 + 185 * a / b], E: [130 + 110 * a / b, 15 + 185 * a / b] }, S: ['AB', 'BC', 'CA', 'DE'], par: ['DE', 'BC'] };
+        return Q({ tag: '相似比と面積比', q: `右の図で DE ∥ BC、AD : DB = ${a} : ${b - a} です。△ADE の面積が ${S} cm² のとき、四角形 DBCE の面積を求めなさい。`, fig, a: trap + 'cm²', acc: [String(trap), trap + 'cm2'], ch: uniq([big, S * (b - a) / a, trap + S].filter(v => v !== trap && Number.isInteger(v)).map(v => v + 'cm²')).slice(0, 3), hint: '△ADE と △ABC の相似比は AD : AB だよ…面積比はその2乗…', exp: `相似比 AD : AB = ${a} : ${b}、面積比 ${a * a} : ${b * b}。△ABC = ${big} cm² なので、四角形 DBCE = ${big} − ${S} = ${trap} cm²` });
+      }
+      if (t === 1) return Q({ tag: '相似比と面積比・体積比', q: `相似な2つの立体 P、Q の表面積の比が ${a * a} : ${b * b} です。P と Q の体積比を求めなさい。`, a: `${a ** 3} : ${b ** 3}`, acc: [`${a ** 3}:${b ** 3}`], ch: [`${a * a} : ${b * b}`, `${a} : ${b}`, `${a ** 4} : ${b ** 4}`], hint: '表面積の比から、まず相似比を求めよう…', exp: `表面積の比 ${a * a} : ${b * b} → 相似比 ${a} : ${b} → 体積比 ${a ** 3} : ${b ** 3}` });
+      if (t === 2) {
+        const n = R.pick([2, 3]); const V = R.int(2, 9) * 2; const whole = V * n ** 3; const frus = whole - V;
+        return Q({ tag: '相似比と体積比', q: `円錐を、底面に平行な平面で、高さが頂点から ${n === 2 ? '半分' : '3分の1'} のところで切ります。上の小さい円錐の体積が ${V} cm³ のとき、下の立体（円錐台）の体積を求めなさい。`, a: frus + 'cm³', acc: [String(frus), frus + 'cm3'], ch: uniq([whole, V * n * n - V, V * n - V, V * (n ** 3 - 2)].filter(v => v !== frus && v > 0).map(v => v + 'cm³')).slice(0, 3), hint: '小さい円錐ともとの円錐は相似だよ…体積比は相似比の3乗…', exp: `相似比 1 : ${n}、体積比 1 : ${n ** 3}。もとの円錐 = ${V} × ${n ** 3} = ${whole}。円錐台 = ${whole} − ${V} = ${frus} cm³` });
+      }
+      const V = R.int(1, 4) * a ** 3; const bigV = V / a ** 3 * b ** 3;
+      return Q({ tag: '相似比と体積比', q: `相似な2つの立体があり、相似比は ${a} : ${b} です。小さいほうの体積が ${V} cm³ のとき、大きいほうの体積を求めなさい。`, a: bigV + 'cm³', acc: [String(bigV), bigV + 'cm3'], ch: uniq([V / (a * a) * b * b, V / a * b, bigV - V].filter(v => v !== bigV && Number.isInteger(v)).map(v => v + 'cm³')).slice(0, 3), hint: '体積比は相似比の3乗だよ…', exp: `体積比 ${a ** 3} : ${b ** 3} = ${V} : x → x = ${bigV} cm³` });
     }
+    // ---- 円周角の定理（2段階） ----
     if (k === 6) {
       const t = Math.floor(i / 10) % 4;
-      const ang = R.pick([30, 35, 40, 45, 50, 55, 60, 65, 70]);
-      if (t === 0) return Q({ tag: '円周角の定理', q: '右の図の円 O で、∠x の大きさを求めなさい。', fig: { t: 'poly', C: { c: [130, 120], r: 100 }, P: { O: [130, 120], A: [45, 173], B: [215, 173], P: [130, 20] }, S: ['OA', 'OB', 'PA', 'PB'], A: [['O', 'A', 'B', (2 * ang) + '°', 16], ['P', 'A', 'B', 'x', 22]], lp: { O: [0, -1] } }, a: ang + '°', acc: [String(ang)], ch: [2 * ang, 180 - 2 * ang, 90 - ang].filter(v => v !== ang && v > 0).map(v => v + '°'), hint: '円周角は、同じ弧に対する中心角の半分だよ…', exp: `${2 * ang}° ÷ 2 = ${ang}°` });
-      if (t === 1) return Q({ tag: '円周角の定理', q: '右の図の円 O で、∠x の大きさを求めなさい。', fig: { t: 'poly', C: { c: [130, 120], r: 100 }, P: { O: [130, 120], A: [45, 173], B: [215, 173], P: [130, 20] }, S: ['OA', 'OB', 'PA', 'PB'], A: [['P', 'A', 'B', ang + '°', 22], ['O', 'A', 'B', 'x', 16]], lp: { O: [0, -1] } }, a: (2 * ang) + '°', acc: [String(2 * ang)], ch: [ang, 180 - ang, 90 + ang].filter(v => v !== 2 * ang).map(v => v + '°'), hint: '中心角は、同じ弧に対する円周角の2倍だよ…', exp: `${ang}° × 2 = ${2 * ang}°` });
-      if (t === 2) return Q({ tag: '円周角の定理', q: '右の図で、点 A、B、P、Q は円周上にあります。∠x の大きさを求めなさい。', fig: { t: 'poly', C: { c: [130, 120], r: 100 }, P: { A: [45, 173], B: [215, 173], P: [70, 40], Q: [200, 48] }, S: ['PA', 'PB', 'QA', 'QB'], A: [['P', 'A', 'B', ang + '°', 26], ['Q', 'A', 'B', 'x', 26]] }, a: ang + '°', acc: [String(ang)], ch: [2 * ang, 180 - ang, ang / 2].filter(v => v !== ang).map(v => v + '°'), hint: '同じ弧に対する円周角は等しいよ…', exp: `弧 AB に対する円周角なので ∠x = ${ang}°` });
-      return Q({ tag: '円周角の定理', q: '右の図で、AB は円 O の直径です。∠x の大きさを求めなさい。', fig: { t: 'poly', C: { c: [130, 120], r: 100 }, P: { A: [30, 120], B: [230, 120], P: [80, 33], O: [130, 120] }, S: ['AB', 'PA', 'PB'], A: [['A', 'P', 'B', ang + '°', 22], ['B', 'A', 'P', 'x', 22]], R: [['P', 'A', 'B']], lp: { O: [0, 1] } }, a: (90 - ang) + '°', acc: [String(90 - ang)], ch: [ang, 180 - ang, 90].filter(v => v !== 90 - ang).map(v => v + '°'), hint: '半円の弧に対する円周角は 90° だよ…', exp: `∠APB = 90° なので ∠x = 180° − 90° − ${ang}° = ${90 - ang}°` });
+      const on = d => { const r = d * Math.PI / 180; return [Math.round((130 + 100 * Math.cos(r)) * 10) / 10, Math.round((120 - 100 * Math.sin(r)) * 10) / 10]; };
+      if (t === 0) {
+        const a = R.pick([15, 20, 25, 30, 35, 40, 50, 55, 60, 65]); const x = 90 - a;
+        const fig = { t: 'poly', C: { c: [130, 120], r: 100 }, P: { O: [130, 120], A: on(210), B: on(330), C: on(100) }, S: ['OA', 'OB', 'AB', 'CA', 'CB'], A: [['A', 'O', 'B', a + '°', 30], ['C', 'A', 'B', 'x', 24]], lp: { O: [0, -1] } };
+        return Q({ tag: '円周角の定理', q: '右の図で、点 A、B、C は円 O の周上にあります。∠x の大きさを求めなさい。', fig, a: x + '°', acc: [String(x)], ch: uniq([180 - 2 * a, a, 2 * a, 180 - a].filter(v => v !== x && v > 0 && v < 180).map(v => v + '°')).slice(0, 3), hint: '△OAB は OA = OB の二等辺三角形だよ…まず中心角 ∠AOB を求めよう…', exp: `OA = OB なので ∠AOB = 180° − ${a}° × 2 = ${180 - 2 * a}°。∠x = ${180 - 2 * a}° ÷ 2 = ${x}°` });
+      }
+      if (t === 1) {
+        const a = R.pick([20, 25, 30, 35, 40, 50, 55, 60, 65, 70]); const x = 90 - a;
+        const fig = { t: 'poly', C: { c: [130, 120], r: 100 }, P: { A: [30, 120], B: [230, 120], C: on(70), D: on(250), O: [130, 120] }, S: ['AB', 'AC', 'BC', 'AD', 'DC'], A: [['A', 'C', 'B', a + '°', 26], ['D', 'A', 'C', 'x', 24]], R: [['C', 'A', 'B']], lp: { O: [0.5, 1] } };
+        return Q({ tag: '円周角の定理', q: '右の図で、AB は円 O の直径で、点 C、D は円周上の点です。∠x の大きさを求めなさい。', fig, a: x + '°', acc: [String(x)], ch: uniq([a, 2 * a, 90 + a, 180 - 2 * a].filter(v => v !== x && v > 0 && v < 180).map(v => v + '°')).slice(0, 3), hint: '直径に対する円周角は 90° …∠x と同じ弧 AC に対する円周角はどれかな…', exp: `∠ACB = 90° なので ∠ABC = 180° − 90° − ${a}° = ${x}°。∠x と ∠ABC は弧 AC に対する円周角なので ∠x = ${x}°` });
+      }
+      if (t === 2) {
+        const a = R.pick([25, 30, 35, 40, 45, 50]), b = R.pick([20, 25, 30, 35, 40, 45]); const x = a + b;
+        const A = on(150), B = on(220), C = on(330), D = on(40);
+        const ix = (p1, p2, p3, p4) => { const d = (p1[0] - p2[0]) * (p3[1] - p4[1]) - (p1[1] - p2[1]) * (p3[0] - p4[0]); const tt = ((p1[0] - p3[0]) * (p3[1] - p4[1]) - (p1[1] - p3[1]) * (p3[0] - p4[0])) / d; return [Math.round((p1[0] + tt * (p2[0] - p1[0])) * 10) / 10, Math.round((p1[1] + tt * (p2[1] - p1[1])) * 10) / 10]; };
+        const P0 = ix(A, C, B, D);
+        const fig = { t: 'poly', C: { c: [130, 120], r: 100 }, P: { A, B, C, D, P: P0 }, S: ['AB', 'AC', 'BD', 'CD'], A: [['A', 'B', 'C', a + '°', 28], ['C', 'A', 'D', b + '°', 30], ['P', 'B', 'C', 'x', 18]], lp: { P: [0, -1] } };
+        return Q({ tag: '円周角の定理', q: '右の図で、点 A、B、C、D は円周上にあり、AC と BD の交点を P とします。∠x の大きさを求めなさい。', fig, a: x + '°', acc: [String(x)], ch: uniq([180 - x, Math.abs(a - b) || a * 2, 2 * a, 2 * b].filter(v => v !== x && v > 0 && v < 180).map(v => v + '°')).slice(0, 3), hint: '∠ACD と同じ弧 AD に対する円周角を見つけよう…そのあと三角形の外角を使うよ…', exp: `弧 AD に対する円周角なので ∠ABD = ∠ACD = ${b}°。△ABP の外角なので ∠x = ${a}° + ${b}° = ${x}°` });
+      }
+      const sets = [[2, 3, 4], [1, 2, 3], [3, 4, 5], [1, 3, 5], [2, 5, 5], [4, 5, 6], [2, 3, 5], [1, 4, 5]];
+      const [p, q, r] = sets[Math.floor(i / 40) % sets.length]; const tot = p + q + r;
+      const x = 180 * p / tot;
+      const fig = { t: 'poly', C: { c: [130, 120], r: 100 }, P: { A: on(200), B: on(330), C: on(95) }, S: ['AB', 'BC', 'CA'], A: [['C', 'A', 'B', 'x', 24]] };
+      return Q({ tag: '円周角と弧', q: `右の図で、点 A、B、C は円周上にあり、弧 AB : 弧 BC : 弧 CA = ${p} : ${q} : ${r} です（それぞれ、ほかの点をふくまない弧）。∠x（∠ACB）の大きさを求めなさい。`, fig, a: N(+x.toFixed(1)) + '°', acc: [String(+x.toFixed(1))], ch: uniq([360 * p / tot, 180 * q / tot, 180 * r / tot, 90 * p / tot].map(v => +v.toFixed(1)).filter(v => v !== +x.toFixed(1)).map(v => v + '°')).slice(0, 3), hint: '円周角の大きさは弧の長さに比例するよ…円周全体に対する円周角の和は 180°…', exp: `3つの円周角の和は 180° なので、∠ACB = 180° × ${p}/${tot} = ${N(+x.toFixed(1))}°` });
     }
+    // ---- 三平方の定理（2段階） ----
     if (k === 7 || k === 8) {
-      const t = (Math.floor(i / 10) + k) % 3;
-      const [p, q, r] = TRIPLES[Math.floor(i / 20) % TRIPLES.length];
-      const fig = (A, B, C) => ({ t: 'poly', P: { A: [40, 20], B: [40, 170], C: [240, 170] }, S: ['AB', 'BC', 'CA'], R: [['B', 'A', 'C']], L: { AB: A, BC: B, CA: C } });
-      if (t === 0) return Q({ tag: '三平方の定理', q: '右の直角三角形で、x の値を求めなさい。', fig: fig(String(p), String(q), 'x'), a: String(r), ch: ndN(r, R, [p + q, q + 1]), hint: '斜辺を c とすると a² + b² = c² だよ…', exp: `${p}² + ${q}² = ${p * p + q * q} = ${r}² → x = ${r}` });
-      if (t === 1) return Q({ tag: '三平方の定理', q: '右の直角三角形で、x の値を求めなさい。', fig: fig('x', String(q), String(r)), a: String(p), ch: ndN(p, R, [r - q, sqrtSimp(r * r + q * q).k]), hint: '斜辺はどれかな？直角の向かい側の辺が斜辺だよ…', exp: `x² = ${r}² − ${q}² = ${p * p} → x = ${p}` });
-      const a = R.int(1, 5), b = R.int(1, 6); const c2 = a * a + b * b; const s = sqrtStr(c2);
-      return Q({ tag: '三平方の定理', q: '右の直角三角形で、x の値を求めなさい。', fig: fig(String(a), String(b), 'x'), a: s, ch: uniq([String(a + b), sqrtStr(Math.abs(b * b - a * a) || 2), `√${c2 + 1}`, String(c2)]).filter(v => v !== s), hint: 'x² = ' + a + '² + ' + b + '² を計算して、√ で表そう…', exp: `x² = ${c2} → x = ${s}` });
+      const t = (Math.floor(i / 10) * 2 + (k - 7)) % 8;
+      const [p, q, r] = TRIPLES[Math.floor(i / 80) % TRIPLES.length];
+      if (t === 0) {
+        const area = p * q;
+        const fig = { t: 'poly', P: { A: [130, 20], B: [40, 170], C: [220, 170], H: [130, 170] }, S: ['AB', 'AC', 'BC', 'AH'], dash: ['AH'], R: [['H', 'A', 'C']], L: { AB: String(r), AC: String(r), BC: String(2 * p) }, T: {}, lp: { H: [0, 1] } };
+        return Q({ tag: '三平方の定理（二等辺三角形）', q: `右の図で、AB = AC = ${r} cm、BC = ${2 * p} cm の二等辺三角形 ABC の面積を求めなさい。`, fig, a: area + 'cm²', acc: [String(area), area + 'cm2'], ch: uniq([2 * area, r * p, p * r * 2, q * 2 * p + 1].filter(v => v !== area).map(v => v + 'cm²')).slice(0, 3), hint: '頂点 A から BC に垂線 AH をひくと、H は BC の中点になるよ…まず AH を三平方の定理で…', exp: `BH = ${p}、AH² = ${r}² − ${p}² = ${q * q} → AH = ${q}。面積 = ${2 * p} × ${q} ÷ 2 = ${area} cm²` });
+      }
+      if (t === 1) {
+        const a = R.int(2, 6); const ans = `${a}√6`;
+        const fig = { t: 'poly', P: { A: [89, 40], B: [20, 160], H: [89, 160], C: [209, 160] }, S: ['AB', 'AC', 'BC', 'AH'], dash: ['AH'], R: [['H', 'A', 'C']], A: [['B', 'A', 'C', '60°', 22], ['C', 'A', 'B', '45°', 26]], L: { AB: String(2 * a), AC: 'x' }, lp: { H: [0, 1] } };
+        return Q({ tag: '三平方の定理（特別な直角三角形）', q: '右の図の △ABC で、AH ⊥ BC です。x の値を求めなさい。', fig, a: ans, acc: [`${a}√6cm`], ch: [`${a}√3`, `${2 * a}√2`, `${a}√2`], hint: '△ABH は 1 : 2 : √3、△AHC は 1 : 1 : √2 の直角三角形だよ…まず AH を求めよう…', exp: `△ABH で AB : AH = 2 : √3 なので AH = ${a}√3。△AHC で AC = AH × √2 = ${a}√6` });
+      }
+      if (t === 2) {
+        const d = p, rr = r, ch2 = 2 * q; const hx = Math.sqrt(90 * 90 - 50 * 50);
+        const fig = { t: 'poly', C: { c: [130, 100], r: 90 }, P: { O: [130, 100], A: [Math.round((130 - hx) * 10) / 10, 150], B: [Math.round((130 + hx) * 10) / 10, 150], H: [130, 150] }, S: ['OA', 'OH', 'AB'], R: [['H', 'O', 'B']], L: { OA: String(rr), OH: String(d) }, lp: { H: [0, 1], O: [0, -1] } };
+        return Q({ tag: '三平方の定理（弦の長さ）', q: `右の図で、円 O の半径は ${rr} cm、中心 O から弦 AB までの距離 OH は ${d} cm です。弦 AB の長さを求めなさい。`, fig, a: ch2 + 'cm', acc: [String(ch2)], ch: uniq([q, 2 * (rr - d), rr + d, 2 * rr].filter(v => v !== ch2).map(v => v + 'cm')).slice(0, 3), hint: '中心から弦にひいた垂線は、弦を2等分するよ…まず AH を求めよう…', exp: `AH² = ${rr}² − ${d}² = ${q * q} → AH = ${q}。AB = ${q} × 2 = ${ch2} cm` });
+      }
+      if (t === 3) {
+        const fig = { t: 'poly', C: { c: [90, 110], r: 60 }, P: { O: [90, 110], A: [112.5, 54.4], P: [250, 110] }, S: ['OA', 'AP', 'OP'], R: [['A', 'O', 'P']], L: { OA: String(p), OP: String(r), AP: 'x' } };
+        return Q({ tag: '三平方の定理（接線の長さ）', q: '右の図で、直線 PA は点 A で円 O に接しています。x の値を求めなさい。', fig, a: String(q), ch: uniq([r - p, r + p, sqrtStr(r * r + p * p)].filter(v => String(v) !== String(q)).map(String)).slice(0, 3), hint: '円の接線は、接点を通る半径に垂直だよ…∠OAP = 90°…', exp: `∠OAP = 90° なので x² = ${r}² − ${p}² = ${q * q} → x = ${q}` });
+      }
+      if (t === 4) {
+        const cones = [[3, 4, 5], [6, 8, 10], [5, 12, 13], [9, 12, 15], [8, 15, 17], [12, 5, 13], [4, 3, 5], [6, 8, 10]];
+        const [cr, ch3, cl] = cones[Math.floor(i / 80) % cones.length]; const V = cr * cr * ch3 / 3;
+        if (!Number.isInteger(V)) return U['m3-geo'](i + 80, R);
+        return Q({ tag: '三平方の定理（円錐の体積）', q: `底面の半径が ${cr} cm、母線の長さが ${cl} cm の円錐の体積を求めなさい。ただし、円周率は π とします。`, a: V + 'πcm³', acc: [V + 'π', V + 'πcm3'], ch: uniq([cr * cr * ch3, cr * cr * cl / 3, cr * ch3 * 2].filter(v => v !== V && Number.isInteger(v)).map(v => v + 'πcm³')).concat([`${V}cm³`]).slice(0, 3), hint: 'まず三平方の定理で高さを求めよう…体積は ⅓ × 底面積 × 高さ…', exp: `高さ = √(${cl}² − ${cr}²) = ${ch3}。体積 = ⅓ × π × ${cr}² × ${ch3} = ${V}π cm³` });
+      }
+      if (t === 5) {
+        const m = R.int(1, 4), s = 2 * m; const l = R.int(m + 2, m + 6); const h2 = l * l - 2 * m * m; const h = sqrtStr(h2);
+        return Q({ tag: '三平方の定理（正四角錐）', q: `底面が1辺 ${s} cm の正方形で、側面の辺（OA など）の長さがどれも ${l} cm の正四角錐の高さを求めなさい。`, a: h + 'cm', acc: [h], ch: uniq([sqrtStr(l * l - m * m), sqrtStr(l * l + 2 * m * m), sqrtStr(l * l + m * m), String(l - m)].filter(v => v !== h && !/^0|√0/.test(v)).map(v => v + 'cm')).slice(0, 3), hint: '底面の対角線の半分を1辺とする直角三角形を考えよう…底面の対角線は 1辺 × √2…', exp: `底面の対角線の半分 = ${s}√2 ÷ 2 = ${m === 1 ? '' : m}√2。高さ² = ${l}² − (${m === 1 ? '' : m}√2)² = ${l * l} − ${2 * m * m} = ${h2} → 高さ = ${h} cm` });
+      }
+      if (t === 6) {
+        let dx = R.int(1, 6), dy = R.int(1, 6); if (Number.isInteger(Math.sqrt(dx * dx + dy * dy))) dy += 1;
+        const x1 = R.int(-4, 2), y1 = R.int(-4, 2); const d = sqrtStr(dx * dx + dy * dy);
+        return Q({ tag: '三平方の定理（2点間の距離）', q: `座標平面上の2点 A(${N(x1)}, ${N(y1)})、B(${N(x1 + dx)}, ${N(y1 - dy)}) の間の距離を求めなさい。`, a: d, ch: uniq([String(dx + dy), dx === dy ? String(dx * 2) : sqrtStr(Math.abs(dx * dx - dy * dy)), sqrtStr(dx * dx + dy * dy + 2)].filter(v => v !== d && !/√0/.test(v))).slice(0, 3), hint: 'x 座標の差と y 座標の差を2辺とする直角三角形をつくろう…', exp: `x 座標の差 ${dx}、y 座標の差 ${dy}。AB = √(${dx}² + ${dy}²) = √${dx * dx + dy * dy} = ${d}` });
+      }
+      const a = R.int(2, 6), b = R.int(2, 6), c = R.int(3, 8); const d2 = a * a + b * b + c * c; const d = sqrtStr(d2);
+      return Q({ tag: '三平方の定理（直方体の対角線）', q: `縦 ${a} cm、横 ${b} cm、高さ ${c} cm の直方体の対角線の長さを求めなさい。`, a: d + 'cm', acc: [d], ch: uniq([String(a + b + c), sqrtStr(a * a + b * b), sqrtStr(d2 + 1)].filter(v => v !== d).map(v => v + 'cm')).slice(0, 3), hint: 'まず底面の長方形の対角線を求めて、もう一度三平方の定理…まとめると √(縦² + 横² + 高さ²)…', exp: `√(${a}² + ${b}² + ${c}²) = √${d2} = ${d} cm` });
     }
+    // ---- 三平方の定理の利用（応用的な基本問題） ----
     const t = Math.floor(i / 10) % 6;
-    if (t === 0) { const a = R.int(2, 9); return Q({ tag: '三平方の定理の利用', q: `1辺が ${a} cm の正方形の対角線の長さを求めなさい。`, a: `${a}√2cm`, acc: [`${a}√2`], ch: [`${a * 2}cm`, `${a}√3cm`, `${a * a}cm`], hint: '直角二等辺三角形の辺の比は 1 : 1 : √2 だよ…', exp: `${a} × √2 = ${a}√2 cm` }); }
-    if (t === 1) { const a = R.int(1, 6) * 2; const h = `${a / 2 === 1 ? '' : a / 2}√3`; return Q({ tag: '三平方の定理の利用', q: `1辺が ${a} cm の正三角形の高さを求めなさい。`, a: h + 'cm', acc: [h], ch: [`${a}√3cm`, `${a / 2}cm`, `${a}√2cm`], hint: '正三角形を半分にすると、辺の比が 1 : 2 : √3 の直角三角形ができるよ…', exp: `${a / 2} × √3 = ${h} cm` }); }
-    if (t === 2) { const x1 = R.int(-3, 2), y1 = R.int(-3, 2); const [p, q, r] = TRIPLES[Math.floor(i / 60) % 3]; return Q({ tag: '三平方の定理の利用', q: `2点 A(${N(x1)}, ${N(y1)})、B(${N(x1 + p)}, ${N(y1 + q)}) の間の距離を求めなさい。`, a: String(r), ch: ndN(r, R, [p + q]), hint: 'x 座標の差と y 座標の差を2辺とする直角三角形を考えよう…', exp: `√(${p}² + ${q}²) = ${r}` }); }
-    if (t === 3) { const dims = [[2, 3, 6, 7], [1, 2, 2, 3], [3, 4, 12, 13], [2, 6, 9, 11], [4, 4, 7, 9]]; const [a, b, c, d] = dims[Math.floor(i / 60) % dims.length]; return Q({ tag: '三平方の定理の利用', q: `縦 ${a} cm、横 ${b} cm、高さ ${c} cm の直方体の対角線の長さを求めなさい。`, a: d + 'cm', acc: [String(d)], ch: [a + b + c, d + 1, d * 2].map(v => v + 'cm'), hint: '√(縦² + 横² + 高さ²) で求められるよ…', exp: `√(${a * a} + ${b * b} + ${c * c}) = √${d * d} = ${d} cm` }); }
-    if (t === 4) { const [p, q, r] = TRIPLES[Math.floor(i / 60) % 4]; return Q({ tag: '三平方の定理の利用', q: `底面の半径が ${p} cm、母線の長さが ${r} cm の円錐の高さを求めなさい。`, a: q + 'cm', acc: [String(q)], ch: [r - p, r + p, q + 1].map(v => v + 'cm'), hint: '円錐を縦に切った断面の直角三角形を考えよう…', exp: `√(${r}² − ${p}²) = ${q} cm` }); }
-    const sides = [[5, 12], [6, 8], [8, 15], [9, 12], [7, 24]]; const [a, b] = sides[Math.floor(i / 60) % sides.length]; const c = Math.sqrt(a * a + b * b);
-    return Q({ tag: '三平方の定理の利用', q: `縦 ${a} cm、横 ${b} cm の長方形の対角線の長さを求めなさい。`, a: c + 'cm', acc: [String(c)], ch: [a + b, c + 1, c - 1].map(v => v + 'cm'), hint: '対角線で2つの直角三角形に分かれるよ…', exp: `√(${a * a} + ${b * b}) = ${c} cm` });
+    if (t === 0) {
+      const folds = [[8, 10, 3], [16, 20, 6], [4, 5, 1.5], [12, 15, 4.5], [24, 30, 9], [8, 17, 3.75]];
+      const [ab, ad, ec] = folds[Math.floor(i / 60) % folds.length]; const bf = Math.sqrt(ad * ad - ab * ab); const fc = ad - bf;
+      const s = 200 / ad; const H = ab * s; const r1 = v => Math.round(v * 10) / 10;
+      const fig = { t: 'poly', P: { A: [30, 20], B: [30, r1(20 + H)], C: [r1(30 + ad * s), r1(20 + H)], D: [r1(30 + ad * s), 20], F: [r1(30 + bf * s), r1(20 + H)], E: [r1(30 + ad * s), r1(20 + H - ec * s)] }, S: ['AB', 'BC', 'CD', 'DA', 'AE', 'AF', 'EF'], dash: ['AE'], L: { AB: String(ab), AD: String(ad) }, lp: { F: [0, 1], E: [1, 0] } };
+      return Q({ tag: '三平方の定理（折り返し）', q: `右の図は、AB = ${ab} cm、AD = ${ad} cm の長方形 ABCD を、頂点 D が辺 BC 上の点 F に重なるように、線分 AE で折り返したものです。CE の長さを求めなさい。`, fig, a: N(ec) + 'cm', acc: [String(ec)], ch: uniq([fc, ab - ec, ab - fc, bf / 2, ab / 2, ec * 2].map(v => +v.toFixed(2)).filter(v => v !== ec && v > 0).map(v => v + 'cm')).slice(0, 3), hint: 'AF = AD だよ…まず BF、FC を求めて、CE = x として △ECF で三平方の定理…', exp: `AF = AD = ${ad} より BF = √(${ad}² − ${ab}²) = ${bf}、FC = ${ad} − ${bf} = ${fc}。CE = x とすると EF = ED = ${ab} − x。x² + ${fc}² = (${ab} − x)² → x = ${N(ec)} cm` });
+    }
+    if (t === 1) { const a = R.int(1, 5) * 2; const k2 = a * a / 4; const ans = `${k2 === 1 ? '' : k2}√3`; return Q({ tag: '三平方の定理の利用', q: `1辺が ${a} cm の正三角形の面積を求めなさい。`, a: ans + 'cm²', acc: [ans, ans + 'cm2'], ch: uniq([`${a * a / 2}√3`, `${a / 2}√3`, `${a * a}√3`, String(a * a / 2)].filter(v => v !== ans).map(v => v + 'cm²')).slice(0, 3), hint: 'まず高さを求めよう…正三角形の高さは 1辺 × √3/2…', exp: `高さ = ${a} × √3 ÷ 2 = ${a / 2 === 1 ? '' : a / 2}√3。面積 = ${a} × ${a / 2 === 1 ? '' : a / 2}√3 ÷ 2 = ${ans} cm²` }); }
+    if (t === 2) {
+      const hs = [[6, 8, 10], [9, 12, 15], [12, 16, 20], [15, 20, 25], [3, 4, 5], [18, 24, 30]];
+      const [p, q, r] = hs[Math.floor(i / 60) % hs.length]; const h = +(p * q / r).toFixed(2);
+      const fig = { t: 'poly', P: { C: [40, 30], A: [40, 190], B: [250, 190] }, S: ['CA', 'AB', 'BC'], R: [['A', 'C', 'B']], L: { CA: String(p), AB: String(q) } };
+      return Q({ tag: '三平方の定理の利用', q: `右の図の直角三角形 ABC（∠A = 90°）で、頂点 A から斜辺 BC にひいた垂線の長さを求めなさい。`, fig, a: N(h) + 'cm', acc: [String(h), `${p * q / gcd(p * q, r)}/${r / gcd(p * q, r)}`], ch: uniq([r / 2, (p + q) / 2, +(p * q / 2 / r).toFixed(2), p * q / 2].filter(v => v !== h).map(v => v + 'cm')).slice(0, 3), hint: 'まず斜辺 BC を求めよう…面積を「BC × 高さ ÷ 2」でも表すと…', exp: `BC = √(${p}² + ${q}²) = ${r}。面積 = ${p} × ${q} ÷ 2 = ${p * q / 2}。${r} × h ÷ 2 = ${p * q / 2} → h = ${N(h)} cm` });
+    }
+    if (t === 3) {
+      const [p, q, r] = TRIPLES[Math.floor(i / 60) % 6]; const area = 2 * p * q;
+      return Q({ tag: '三平方の定理の利用', q: `1辺が ${r} cm で、一方の対角線の長さが ${2 * p} cm のひし形の面積を求めなさい。`, a: area + 'cm²', acc: [String(area), area + 'cm2'], ch: uniq([p * q, 4 * p * q, r * 2 * p, 2 * p * r].filter(v => v !== area).map(v => v + 'cm²')).slice(0, 3), hint: 'ひし形の対角線は垂直に交わって、たがいに2等分するよ…もう一方の対角線を求めよう…', exp: `もう一方の対角線の半分 = √(${r}² − ${p}²) = ${q}、対角線 = ${2 * q}。面積 = ${2 * p} × ${2 * q} ÷ 2 = ${area} cm²` });
+    }
+    if (t === 4) { const a = R.int(1, 4) * 2; const k2 = 3 * a * a / 2; const ans = `${k2}√3`; return Q({ tag: '三平方の定理の利用', q: `1辺が ${a} cm の正六角形の面積を求めなさい。`, a: ans + 'cm²', acc: [ans, ans + 'cm2'], ch: uniq([`${a * a / 4 * 6}`, `${3 * a * a}√3`, `${a * a}√3`, `${k2}√2`].filter(v => v !== ans).map(v => v + 'cm²')).slice(0, 3), hint: '正六角形は、合同な正三角形6つに分けられるよ…', exp: `1辺 ${a} cm の正三角形の面積は ${a * a / 4 === 1 ? '' : a * a / 4}√3。その6つ分で ${ans} cm²` }); }
+    const a = R.int(2, 9); return Q({ tag: '三平方の定理の利用', q: `1辺が ${a} cm の立方体の対角線の長さを求めなさい。`, a: `${a}√3cm`, acc: [`${a}√3`], ch: [`${a}√2cm`, `${3 * a}cm`, `${a * a}√3cm`], hint: 'まず底面の正方形の対角線（1辺 × √2）を求めて、もう一度三平方の定理…', exp: `底面の対角線 = ${a}√2。対角線 = √(${a}² + (${a}√2)²) = √${3 * a * a} = ${a}√3 cm` });
   };
 
   // ================= 3年 標本調査 =================
