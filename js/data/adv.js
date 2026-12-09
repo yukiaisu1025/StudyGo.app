@@ -270,13 +270,13 @@
     let T = [];
     if (u.sub === 'sc' || u.sub === 'so') {
       if (u.nyushi) {
-        const ids = SG.UNITS.filter(x => x.sub === u.sub && !x.nyushi).map(x => x.id);
+        const ids = SG.UNITS.filter(x => x.sub === u.sub && !x.nyushi && !x.elem).map(x => x.id);
         return function (i, R) { const src = ids[(i * 7 + Math.floor(i / ids.length)) % ids.length]; const q = SG.advBuild(src)(i * 3 + 1, R); if (q) q.tag = '入試：' + (SG.UNIT_NAMES[src] || q.tag); return q; };
       }
       T = knowFormats(srcGen(u), u.field);
     } else if (u.sub === 'en') {
       if (u.nyushi) {
-        const ids = SG.UNITS.filter(x => x.sub === 'en' && !x.nyushi).map(x => x.id); const own = enFormats(SG.bank(u.id));
+        const ids = SG.UNITS.filter(x => x.sub === 'en' && !x.nyushi && !x.elem).map(x => x.id); const own = enFormats(SG.bank(u.id));
         return function (i, R) { if (i % 3 === 0 && own.length) { const f = own[(i / 3) % own.length]; const q = f(R, i); if (q) { q.tag = '入試：' + q.tag; return q; } } const src = ids[(i * 5 + Math.floor(i / ids.length)) % ids.length]; const q = SG.advBuild(src)(i * 3 + 1, R); if (q) q.tag = '入試：' + (SG.UNIT_NAMES[src] || q.tag); return q; };
       }
       T = enFormats(SG.bank(u.id));

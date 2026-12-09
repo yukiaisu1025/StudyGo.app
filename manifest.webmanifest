@@ -1,7 +1,7 @@
 {
   "name": "Study Go",
   "short_name": "Study Go",
-  "description": "中学生のための勉強アプリ（勉強・タイマー・スケジュール・苦手分析）",
+  "description": "目標に向かうすべての学生のための勉強アプリ（小学生〜中学生・勉強・タイマー・スケジュール・苦手分析）",
   "lang": "ja",
   "start_url": "./index.html",
   "scope": "./",

@@ -1,7 +1,7 @@
 /* Study Go — unit catalog and question bank builder */
 (function (SG) {
   'use strict';
-  // grade: 0 = 全学年共通, 1..3, 9 = 入試
+  // grade: 0 = 全学年共通（中学）, 1..3, 7 = 小学生（Beta・小3〜小6の基礎）, 9 = 入試
   const SUBJECTS = [
     { id: 'ja', name: '国語', short: '国', color: 'var(--c-ja)' },
     { id: 'ma', name: '数学', short: '数', color: 'var(--c-ma)' },
@@ -100,7 +100,24 @@
     U('c-politics', 'so', 3, '民主政治と国のしくみ・地方自治', 200, { field: '公民', short: '民主政治・地方自治' }),
     U('c-economy', 'so', 3, '経済のしくみ', 200, { field: '公民' }),
     U('c-intl', 'so', 3, '社会保障と国際社会', 150, { field: '公民' }),
-    U('so-nyushi', 'so', 9, '入試', 500, { nyushi: true })
+    U('so-nyushi', 'so', 9, '入試', 500, { nyushi: true }),
+
+    // 小学生（Beta）：問題数は js/data/elem.js で決まる
+    U('e-ja-kanji', 'ja', 7, '漢字の読み書き（小学校の漢字）', 112, { elem: true, short: '小学校の漢字' }),
+    U('e-ja-word', 'ja', 7, '言葉のきまり（主語・述語・ことわざ など）', 98, { elem: true, short: '言葉のきまり' }),
+    U('e-ma-calc', 'ma', 7, '整数の計算（筆算・わり算・概数）', 100, { elem: true, short: '整数の計算' }),
+    U('e-ma-frac', 'ma', 7, '小数と分数の計算', 100, { elem: true }),
+    U('e-ma-shape', 'ma', 7, '図形と量（面積・体積・角・単位）', 100, { elem: true, short: '図形と量' }),
+    U('e-ma-ratio', 'ma', 7, '割合・速さ・平均・比', 100, { elem: true }),
+    U('e-en-word', 'en', 7, '英単語（色・数・曜日・月 など）', 190, { elem: true, short: '英単語' }),
+    U('e-en-talk', 'en', 7, '英語の表現（あいさつ・たずね方）', 48, { elem: true, short: '英語の表現' }),
+    U('e-sc-life', 'sc', 7, '生き物と人の体', 32, { elem: true }),
+    U('e-sc-matter', 'sc', 7, 'ものと力・電気', 40, { elem: true }),
+    U('e-sc-earth', 'sc', 7, '天気・月と星・大地', 32, { elem: true }),
+    U('e-so-map', 'so', 7, '地図とくらし', 51, { elem: true }),
+    U('e-so-pref', 'so', 7, '都道府県', 68, { elem: true }),
+    U('e-so-ind', 'so', 7, '日本の国土と産業', 30, { elem: true }),
+    U('e-so-hist', 'so', 7, '日本の歴史（人物とできごと）', 77, { elem: true, short: '日本の歴史' })
   ];
   const UNIT = {}; UNITS.forEach(u => { UNIT[u.id] = u; });
   const UNIT_NAMES = {}; UNITS.forEach(u => { UNIT_NAMES[u.id] = u.short || u.name; });
@@ -108,13 +125,14 @@
   const ADV_N = 60;
   const advId = id => id + '@adv';
   UNITS.forEach(u => {
+    if (u.elem) return; // 小学生（Beta）は基礎のみ
     const a = Object.assign({}, u, { id: advId(u.id), base: u.id, adv: true, n: ADV_N, und: false, essay: false, name: u.name + '（応用）' });
     UNIT[a.id] = a; UNIT_NAMES[a.id] = (u.short || u.name) + '（応用）';
   });
   const baseOf = id => String(id).replace(/@adv$/, '');
   const SUBJ = {}; SUBJECTS.forEach(s => { SUBJ[s.id] = s; });
   const SO_FIELD = { 1: '地理', 2: '歴史', 3: '公民' };
-  const gradeLabel = (u) => (u.grade === 0 ? '全学年' : u.grade === 9 ? ((u.sub === 'en' || u.sub === 'sc' || u.sub === 'so') ? '特別' : '入試') : u.sub === 'so' ? SO_FIELD[u.grade] : u.grade + '年');
+  const gradeLabel = (u) => (u.grade === 7 ? '小学生' : u.grade === 0 ? '全学年' : u.grade === 9 ? ((u.sub === 'en' || u.sub === 'sc' || u.sub === 'so') ? '特別' : '入試') : u.sub === 'so' ? SO_FIELD[u.grade] : u.grade + '年');
 
   function genFor(u) {
     if (u.adv) return SG.advBuild ? SG.advBuild(u.base) : null;

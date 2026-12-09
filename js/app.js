@@ -51,8 +51,8 @@
     timer: { log: {}, active: null, target: 60, loc: 'home', sessions: [] },
     schedule: { slots: [] },
     lv: { exp: 0, days: 0, last: '', plays: {}, adv: {} },
-    prof: { icon: 'f:normal', img: '', ring: 'none', deco: 'none', phrase: 'よろしくね！', emb: [] },
-    exam: { cur: null, res: [], goal: null, introDone: false, schools: [null, null, null], go: {} }
+    prof: { icon: 'f:normal', img: '', ring: 'none', deco: 'none', phrase: 'よろしくね！', emb: [], cover: 'none', cvImg: '' },
+    exam: { cur: null, res: [], goal: null, introDone: false, schools: [null, null, null], go: {}, custom: [] }
   });
   function fill(t, d) { Object.keys(d).forEach(k => { if (t[k] === undefined || t[k] === null && d[k] !== null) t[k] = d[k]; else if (d[k] && typeof d[k] === 'object' && !Array.isArray(d[k]) && typeof t[k] === 'object') fill(t[k], d[k]); }); return t; }
   let S = DEF();
@@ -141,6 +141,7 @@
     if (!cloud.dirty) return;
     let s = JSON.stringify(S);
     if (bytes(s) > 230000) { s = JSON.stringify(compact(JSON.parse(s), true)); }
+    if (bytes(s) > 230000) { const o = JSON.parse(s); if (o.prof) o.prof.cvImg = ''; s = JSON.stringify(o); } // それでも大きいときは、カバーの画像をクラウドに送らない
     if (s === cloud.lastStr) { cloud.dirty = false; return; }
     cloud.busy = true; cloud.dirty = false; cloud.st = 'saving'; updateSaveDom();
     const doc = cloud.doc;
@@ -376,21 +377,48 @@
     phones: { name: 'リスニング中', lv: 11, face: 'wink' },
     night: { name: '夜まで勉強', lv: 14, face: 'sleepy' },
     cap: { name: '合格の帽子', lv: 18, face: 'sparkle' },
-    crown: { name: '勉強の王さま', lv: 30, face: 'smug' }
+    crown: { name: '勉強の王さま', lv: 30, face: 'smug' },
+    ribbon: { name: 'リボン', lv: 3, face: 'smile' },
+    scarf: { name: 'マフラー', lv: 5, face: 'shy' },
+    lab: { name: '実験中', lv: 9, face: 'surprise' },
+    calc: { name: '計算中', lv: 12, face: 'question' },
+    beret: { name: '美術の時間', lv: 16, face: 'smug' },
+    sakura: { name: '桜のかみかざり', lv: 22, face: 'love' },
+    wizard: { name: '魔法使い', lv: 26, face: 'sparkle' },
+    angel: { name: '天使', lv: 40, face: 'smile' },
+    astro: { name: '宇宙飛行士', lv: 50, face: 'surprise' }
   };
   const RINGS = {
     none: { name: 'なし', lv: 1 }, blue: { name: '青', lv: 3, c: '#3d8bff' }, green: { name: '緑', lv: 7, c: '#22c07e' }, pink: { name: 'ピンク', lv: 10, c: '#ff6fae' },
     orange: { name: 'オレンジ', lv: 13, c: '#ff9a3d' }, purple: { name: 'むらさき', lv: 16, c: '#9b6bff' }, gold: { name: 'ゴールド', lv: 20, g: 'conic-gradient(#ffd75e,#e8a317,#fff0a8,#d99a10,#ffd75e)' },
-    rainbow: { name: 'にじ色', lv: 30, g: 'conic-gradient(#ff5a6e,#ffb23d,#ffe14d,#22c07e,#3d8bff,#9b6bff,#ff5a6e)' }, star: { name: 'スター', lv: 50, g: 'conic-gradient(#fff6c8,#ffd75e,#fff,#ffcf3d,#fff6c8,#ffd75e,#fff,#ffcf3d,#fff6c8)' }
+    rainbow: { name: 'にじ色', lv: 30, g: 'conic-gradient(#ff5a6e,#ffb23d,#ffe14d,#22c07e,#3d8bff,#9b6bff,#ff5a6e)' }, star: { name: 'スター', lv: 50, g: 'conic-gradient(#fff6c8,#ffd75e,#fff,#ffcf3d,#fff6c8,#ffd75e,#fff,#ffcf3d,#fff6c8)' },
+    red: { name: '赤', lv: 5, c: '#ff5a6e' }, sky: { name: '水色', lv: 9, c: '#3dbbff' },
+    silver: { name: 'シルバー', lv: 12, g: 'conic-gradient(#f4f7fb,#aab4c4,#ffffff,#8f9aab,#f4f7fb)' },
+    sakura: { name: 'さくら', lv: 23, g: 'conic-gradient(#ffd1e1,#ff8fb8,#fff0f5,#ff6fa0,#ffd1e1)' },
+    ocean: { name: 'オーシャン', lv: 27, g: 'conic-gradient(#3dd6ff,#1e6fd8,#7fe7ff,#2a5bd0,#3dd6ff)' },
+    fire: { name: 'ほのお', lv: 33, g: 'conic-gradient(#ff3d3d,#ff9a3d,#ffe14d,#ff7a2d,#ff3d3d)' },
+    galaxy: { name: 'ギャラクシー', lv: 45, g: 'conic-gradient(#2a1a6b,#9b6bff,#ff6fae,#3d3dd8,#1a0d3d,#2a1a6b)' },
+    diamond: { name: 'ダイヤ', lv: 70, g: 'conic-gradient(#e9fbff,#8fe0ff,#ffffff,#b9c8ff,#e9fbff,#7fd8ff,#ffffff,#e9fbff)' }
   };
-  const DECOS = { none: { name: 'なし', lv: 1 }, pen: { name: 'シャーペン', lv: 5 }, eraser: { name: '消しゴム', lv: 8 }, ruler: { name: '定規', lv: 11 }, flask: { name: 'フラスコ', lv: 15 }, globe: { name: '地球儀', lv: 19 }, star: { name: 'スター', lv: 22 }, sakura: { name: '合格さくら', lv: 25 }, crown: { name: '王冠', lv: 35 }, trophy: { name: 'トロフィー', lv: 40 } };
+  // 表示はレベルの順にする
+  const RING_IDS = Object.keys(RINGS).sort((a, b) => RINGS[a].lv - RINGS[b].lv);
+  const DECOS = { none: { name: 'なし', lv: 1 }, pen: { name: 'シャーペン', lv: 5 }, eraser: { name: '消しゴム', lv: 8 }, ruler: { name: '定規', lv: 11 }, flask: { name: 'フラスコ', lv: 15 }, globe: { name: '地球儀', lv: 19 }, star: { name: 'スター', lv: 22 }, sakura: { name: '合格さくら', lv: 25 }, crown: { name: '王冠', lv: 35 }, trophy: { name: 'トロフィー', lv: 40 },
+    book: { name: '本', lv: 3 }, abc: { name: 'ABC', lv: 6 }, pi: { name: 'π', lv: 10 }, clover: { name: '四つ葉', lv: 13 }, heart: { name: 'ハート', lv: 17 }, note: { name: '音符', lv: 21 }, moon: { name: '月', lv: 28 }, rocket: { name: 'ロケット', lv: 32 }, medal: { name: '金メダル', lv: 45 }, gem: { name: '宝石', lv: 60 } };
+  const DECO_IDS = Object.keys(DECOS).sort((a, b) => DECOS[a].lv - DECOS[b].lv);
+  // プロフィールのカバー（上の背景）。c = 自分の画像
+  const COVERS = {
+    none: { name: 'テーマの色', lv: 1 }, sky: { name: '青空', lv: 1 }, note: { name: 'ノート', lv: 1 }, sunset: { name: '夕やけ', lv: 4 },
+    chalk: { name: '黒板', lv: 7 }, ocean: { name: '海', lv: 10 }, forest: { name: '森', lv: 13 }, sakura: { name: '桜', lv: 17 },
+    night: { name: '星空', lv: 21 }, aurora: { name: 'オーロラ', lv: 28 }, galaxy: { name: '宇宙', lv: 36 }, gold: { name: 'ゴールド', lv: 45 }, rainbow: { name: 'にじ', lv: 60 }
+  };
   const PHRASES = [['よろしくね！', 1], ['コツコツ勉強中', 1], ['今日もがんばる！', 1], ['数学が得意！', 4], ['英語が好き！', 4], ['理科マスターめざす', 4], ['社会はまかせて', 4], ['国語で勝負！', 4], ['毎日10分から', 6], ['苦手を克服中！', 6], ['テスト前は本気モード', 9], ['朝勉派です', 9], ['夜勉派です', 9], ['ふわりんと勉強中', 12], ['応用問題に挑戦中', 12], ['目指せ志望校合格！', 15], ['努力は裏切らない', 20], ['勉強の達人', 30]];
   // ごほうび一覧（レベルが上がると使えるもの）
   const REWARDS = [];
   ICON_FACES.forEach(([f, lv]) => { if (lv > 1) REWARDS.push({ lv, k: 'icon', id: 'f:' + f, name: 'ふわりんアイコン' }); });
   Object.entries(STUDY).forEach(([id, s]) => { if (s.lv > 1) REWARDS.push({ lv: s.lv, k: 'icon', id: 's:' + id, name: `勉強ふわりん（${s.name}）` }); });
-  Object.entries(RINGS).forEach(([id, r]) => { if (r.lv > 1) REWARDS.push({ lv: r.lv, k: 'ring', id, name: `アイコンリング（${r.name}${/色$/.test(r.name) ? '' : '色'}）`.replace('（スター色）', '（スター）').replace('（ゴールド色）', '（ゴールド）').replace('（ピンク色）', '（ピンク）').replace('（オレンジ色）', '（オレンジ）') }); });
+  Object.entries(RINGS).forEach(([id, r]) => { if (r.lv > 1) REWARDS.push({ lv: r.lv, k: 'ring', id, name: `アイコンリング（${r.name}）` }); });
   Object.entries(DECOS).forEach(([id, d]) => { if (d.lv > 1) REWARDS.push({ lv: d.lv, k: 'deco', id, name: `アイコンデコ（${d.name}）` }); });
+  Object.entries(COVERS).forEach(([id, c]) => { if (c.lv > 1) REWARDS.push({ lv: c.lv, k: 'cover', id, name: `プロフィールのカバー（${c.name}）` }); });
   const phLv = {}; PHRASES.forEach(([p, lv]) => { if (lv > 1) (phLv[lv] = phLv[lv] || []).push(p); });
   Object.entries(phLv).forEach(([lv, ps]) => REWARDS.push({ lv: +lv, k: 'phrase', id: ps[0], name: `ひとこと（「${ps[0]}」など${ps.length}種類）` }));
   REWARDS.sort((a, b) => a.lv - b.lv || a.k.localeCompare(b.k));
@@ -407,7 +435,16 @@
     phones: '<g><path d="M17 62q0-40 34-40t34 40" fill="none" stroke="#3a3f55" stroke-width="5" stroke-linecap="round"/><rect x="9" y="54" width="13" height="20" rx="6" fill="#ff6fae" stroke="#3a3f55" stroke-width="2"/><rect x="80" y="54" width="13" height="20" rx="6" fill="#ff6fae" stroke="#3a3f55" stroke-width="2"/><path d="M90 30q5 3 2 9M95 26q8 6 3 15" stroke="#9b6bff" stroke-width="2" fill="none" stroke-linecap="round"/></g>',
     night: '<g><path d="M30 30q12-24 34-8l8 4q-22-2-30 8z" fill="#3d5bd8" stroke="#22307a" stroke-width="1.5"/><circle cx="73" cy="27" r="4" fill="#fff" stroke="#22307a" stroke-width="1.2"/><path d="M83 12a8 8 0 1 0 7 11a6.5 6.5 0 1 1-7-11z" fill="#ffd75e"/><path d="M14 22l1.5 3 3 .5-2.2 2 .6 3-2.9-1.5-2.9 1.5.6-3-2.2-2 3-.5z" fill="#ffe680"/></g>',
     cap: '<g><path d="M18 30l32-12 32 12-32 12z" fill="#1d2a44" stroke="#0c1222" stroke-width="1.2"/><path d="M32 35v9q18 8 36 0v-9l-18 7z" fill="#26365a"/><path d="M80 31v15" stroke="#ffd75e" stroke-width="1.8"/><circle cx="80" cy="47.5" r="2.6" fill="#ffd75e"/></g>',
-    crown: '<g><path d="M28 34l4-18 10 10 8-14 8 14 10-10 4 18z" fill="#ffd75e" stroke="#b9860a" stroke-width="1.6" stroke-linejoin="round"/><circle cx="50" cy="26" r="2.6" fill="#ff5a6e"/><circle cx="38" cy="29" r="2" fill="#3d8bff"/><circle cx="62" cy="29" r="2" fill="#22c07e"/></g>'
+    crown: '<g><path d="M28 34l4-18 10 10 8-14 8 14 10-10 4 18z" fill="#ffd75e" stroke="#b9860a" stroke-width="1.6" stroke-linejoin="round"/><circle cx="50" cy="26" r="2.6" fill="#ff5a6e"/><circle cx="38" cy="29" r="2" fill="#3d8bff"/><circle cx="62" cy="29" r="2" fill="#22c07e"/></g>',
+    ribbon: '<g transform="translate(26 33) rotate(-18)"><path d="M0 0L-13-9v18z" fill="#ff6fae" stroke="#c43c7a" stroke-width="1.5" stroke-linejoin="round"/><path d="M0 0l13-9v18z" fill="#ff6fae" stroke="#c43c7a" stroke-width="1.5" stroke-linejoin="round"/><path d="M-9-3l5 2M9-3l-5 2" stroke="#fff" stroke-width="1.2" opacity=".7"/><circle r="4" fill="#ff8fc0" stroke="#c43c7a" stroke-width="1.5"/></g>',
+    scarf: '<g><path d="M20 69q30 11 60 0l2 9q-32 12-64 0z" fill="#e23a55" stroke="#9e1f35" stroke-width="1.5" stroke-linejoin="round"/><path d="M59 76l2 11 9-1.6-2-11z" fill="#e23a55" stroke="#9e1f35" stroke-width="1.5" stroke-linejoin="round"/><path d="M22 73q29 10 58 0" stroke="#fff" stroke-width="1.8" fill="none" opacity=".6"/></g>',
+    lab: '<g><path d="M14 38q36-12 72 0" stroke="#3a3f55" stroke-width="3" fill="none"/><rect x="25" y="30" width="21" height="13" rx="6" fill="rgba(120,220,255,.6)" stroke="#3a3f55" stroke-width="2.2"/><rect x="51" y="30" width="21" height="13" rx="6" fill="rgba(120,220,255,.6)" stroke="#3a3f55" stroke-width="2.2"/><path d="M46 36h5" stroke="#3a3f55" stroke-width="2.2"/><path d="M29 33h4M55 33h4" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></g><g transform="translate(58 56) scale(.8)"><circle cx="12" cy="-5" r="2.2" fill="#bdf2d8"/><circle cx="16" cy="-10" r="1.5" fill="#bdf2d8"/><path d="M7 0h10M9 0v9L2 22a3 3 0 0 0 3 4h14a3 3 0 0 0 3-4L15 9V0" fill="#e8f6ff" stroke="#3a6ea8" stroke-width="2" stroke-linejoin="round"/><path d="M4.4 17.5h15.2l2 4.2a1.5 1.5 0 0 1-1.4 2.2H3.8a1.5 1.5 0 0 1-1.4-2.2z" fill="#22c07e"/></g>',
+    calc: '<g transform="translate(57 51) rotate(12) scale(.82)"><rect width="23" height="31" rx="3.5" fill="#4a5470" stroke="#262c3d" stroke-width="1.6"/><rect x="3" y="3" width="17" height="7.5" rx="1.2" fill="#c4ecc8"/><text x="18" y="9.2" font-size="6" font-weight="900" text-anchor="end" fill="#1d4a24" font-family="Arial,sans-serif">3.14</text>' + [0, 1, 2].map(r => [0, 1, 2].map(c => `<circle cx="${5.5 + c * 6}" cy="${15.5 + r * 5.6}" r="2" fill="${c === 2 ? '#ff9a3d' : '#e9eef6'}"/>`).join('')).join('') + '</g>',
+    beret: '<g><path d="M21 34q1-21 31-21t29 17q-3 6-15 6H30q-10 0-9-2z" fill="#d93a4a" stroke="#8e1e2a" stroke-width="1.6" stroke-linejoin="round"/><path d="M51 13.5V8" stroke="#8e1e2a" stroke-width="2.6" stroke-linecap="round"/><path d="M28 30q20-6 46-3" stroke="#fff" stroke-width="1.4" fill="none" opacity=".35"/></g><g transform="translate(79 47) rotate(14)"><path d="M-2.6 8.5q-.4-6 2.6-8.5 3 2.5 2.6 8.5z" fill="#3d8bff" stroke="#1e4fa8" stroke-width=".8"/><rect x="-3" y="8.5" width="6" height="4" fill="#cfd8e6" stroke="#8a93a6" stroke-width=".6"/><rect x="-2.4" y="12.5" width="4.8" height="17" rx="2" fill="#c98b4a" stroke="#7a4f22" stroke-width="1"/></g>',
+    sakura: [[29, 34, 1], [41, 26, .75], [22, 44, .6]].map(([x, y, k]) => `<g transform="translate(${x} ${y}) scale(${k})" fill="#ffb3cf" stroke="#e2709a" stroke-width="1">${[0, 72, 144, 216, 288].map(a => `<ellipse cx="0" cy="-5.6" rx="3.6" ry="5.2" transform="rotate(${a})"/>`).join('')}<circle r="2.4" fill="#ffe07a" stroke="#d9a520"/></g>`).join(''),
+    wizard: '<g><path d="M33 41L52 5q5 5 2 10l12 25q-17-5-33 1z" fill="#6b4ad8" stroke="#2e1d70" stroke-width="1.6" stroke-linejoin="round"/><path d="M22 42q28-10 56 0l-4 5q-24-8-48 0z" fill="#5b3dbf" stroke="#2e1d70" stroke-width="1.6" stroke-linejoin="round"/><path d="M50 21l1.5 3 3.2.4-2.3 2.2.6 3.2-3-1.6-3 1.6.6-3.2-2.3-2.2 3.2-.4z" fill="#ffd75e"/><circle cx="58" cy="33" r="1.7" fill="#ffd75e"/><circle cx="42" cy="33" r="1.2" fill="#ffd75e"/></g><g><path d="M64 84l12-17" stroke="#3a2a1a" stroke-width="3.2" stroke-linecap="round"/><path d="M78 56l1.9 3.8 4.2.6-3 3 .7 4.1-3.8-2-3.8 2 .7-4.1-3-3 4.2-.6z" fill="#ffe14d" stroke="#c99a12" stroke-width=".9"/></g>',
+    angel: '<g fill="#eef5ff" stroke="#8fa6c8" stroke-width="1.5" stroke-linejoin="round"><path d="M22 62q-11-6-8-20 6 4 11 3-6 5-3 17z"/><path d="M78 62q11-6 8-20-6 4-11 3 6 5 3 17z"/><path d="M17 50q4 1 7 0M83 50q-4 1-7 0" fill="none"/></g><g><ellipse cx="49" cy="19" rx="16" ry="5" fill="none" stroke="#e8a317" stroke-width="4"/><ellipse cx="49" cy="19" rx="16" ry="5" fill="none" stroke="#ffe680" stroke-width="2"/></g>',
+    astro: '<g><circle cx="50" cy="50" r="36" fill="rgba(170,220,255,.16)" stroke="#eef3fa" stroke-width="4.5"/><circle cx="50" cy="50" r="36" fill="none" stroke="#7d8ca8" stroke-width="1.2"/><path d="M27 32q8-11 21-14" stroke="#fff" stroke-width="3.2" fill="none" stroke-linecap="round" opacity=".85"/><path d="M71 22l5-7" stroke="#7d8ca8" stroke-width="1.8"/><circle cx="77" cy="14" r="3" fill="#ff5a6e" stroke="#9e1f35" stroke-width="1"/></g>'
   };
   // アイコンデコ（右下の丸いバッジ・24×24）
   const DECO_SVG = {
@@ -419,8 +456,48 @@
     star: '<path d="M12 2.5l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 16.9l-5.6 3 1.1-6.3L2.9 9.2l6.3-.9z" fill="#ffd75e" stroke="#c99a12" stroke-width="1"/>',
     sakura: '<g fill="#ffb3cf" stroke="#e2709a" stroke-width=".8">' + [0, 72, 144, 216, 288].map(a => `<ellipse cx="12" cy="6.4" rx="3.3" ry="4.6" transform="rotate(${a} 12 12)"/>`).join('') + '<circle cx="12" cy="12" r="2.2" fill="#ffe07a" stroke="#d9a520"/></g>',
     crown: '<path d="M3.5 17.5l1.5-10 4.5 4.5L12 5l2.5 7 4.5-4.5 1.5 10z" fill="#ffd75e" stroke="#b9860a" stroke-width="1.1" stroke-linejoin="round"/><rect x="3.5" y="17.5" width="17" height="2.6" rx=".8" fill="#e8a317"/>',
-    trophy: '<g><path d="M7 3h10v5a5 5 0 0 1-10 0z" fill="#ffd75e" stroke="#b9860a" stroke-width="1"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4" stroke="#b9860a" stroke-width="1.2" fill="none"/><path d="M12 13v4M8.5 21h7l-1-4h-5z" fill="#e8a317" stroke="#b9860a" stroke-width="1"/></g>'
+    trophy: '<g><path d="M7 3h10v5a5 5 0 0 1-10 0z" fill="#ffd75e" stroke="#b9860a" stroke-width="1"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4" stroke="#b9860a" stroke-width="1.2" fill="none"/><path d="M12 13v4M8.5 21h7l-1-4h-5z" fill="#e8a317" stroke="#b9860a" stroke-width="1"/></g>',
+    book: '<g><path d="M2.5 6q4.7-2.2 9.5 0v13.5q-4.8-2.2-9.5 0z" fill="#ff8f3d" stroke="#b85a12" stroke-width="1" stroke-linejoin="round"/><path d="M21.5 6q-4.7-2.2-9.5 0v13.5q4.8-2.2 9.5 0z" fill="#ffa95e" stroke="#b85a12" stroke-width="1" stroke-linejoin="round"/><path d="M4.5 9.5q3-1.2 5.5 0M4.5 12.5q3-1.2 5.5 0M14 9.5q2.5-1.2 5.5 0M14 12.5q2.5-1.2 5.5 0" stroke="#fff" stroke-width=".9" fill="none"/></g>',
+    abc: '<g><rect x="2" y="5" width="20" height="14" rx="3.5" fill="#3d8bff" stroke="#1e4fa8" stroke-width=".8"/><text x="12" y="15.4" text-anchor="middle" font-size="8.4" font-weight="900" fill="#fff" font-family="Arial,sans-serif">ABC</text></g>',
+    pi: '<g><circle cx="12" cy="12" r="9.5" fill="#9b6bff" stroke="#5b33b8" stroke-width=".8"/><text x="12" y="16.6" text-anchor="middle" font-size="13.5" font-weight="900" fill="#fff" font-family="Georgia,serif">π</text></g>',
+    clover: '<path d="M12 12q2.5 5 7 9" stroke="#138a55" stroke-width="1.7" fill="none" stroke-linecap="round"/><g fill="#22c07e" stroke="#138a55" stroke-width=".8"><circle cx="8.8" cy="8.8" r="3.9"/><circle cx="15.2" cy="8.8" r="3.9"/><circle cx="8.8" cy="15.2" r="3.9"/><circle cx="15.2" cy="15.2" r="3.9"/></g><circle cx="12" cy="12" r="1.3" fill="#9ff0c8"/>',
+    heart: '<path d="M12 20.5l-1.3-1.2C5.8 15 3 12.4 3 9.1 3 6.5 5 4.5 7.6 4.5c1.5 0 3 .7 4.4 2 1.4-1.3 2.9-2 4.4-2C19 4.5 21 6.5 21 9.1c0 3.3-2.8 5.9-7.7 10.2z" fill="#ff5a8a" stroke="#c9325f" stroke-width="1"/><path d="M6.8 8.2q1-1.6 2.6-1.4" stroke="#fff" stroke-width="1.4" fill="none" stroke-linecap="round" opacity=".85"/>',
+    note: '<g stroke="#2b6fd8" stroke-width="1.9" fill="none"><path d="M8.6 17.2V5.6l11-2.6v12"/><path d="M8.6 8.6l11-2.6"/></g><g fill="#2b6fd8"><ellipse cx="6" cy="17.6" rx="3.1" ry="2.3" transform="rotate(-20 6 17.6)"/><ellipse cx="17" cy="15.2" rx="3.1" ry="2.3" transform="rotate(-20 17 15.2)"/></g>',
+    moon: '<path d="M14.5 3a9 9 0 1 0 6.5 14.2A7.4 7.4 0 1 1 14.5 3z" fill="#ffd75e" stroke="#c99a12" stroke-width="1"/><circle cx="8.6" cy="12.5" r="1.1" fill="#e8b830"/><circle cx="11.2" cy="17" r="1.5" fill="#e8b830"/><path d="M18.5 4.5l.7 1.4 1.5.2-1.1 1 .3 1.5-1.4-.7-1.4.7.3-1.5-1.1-1 1.5-.2z" fill="#ffe680"/>',
+    rocket: '<g transform="rotate(40 12 12)"><path d="M10 15.5h4l-2 6z" fill="#ffb23d"/><path d="M12 1.8c3 2.6 4 6 4 10v4H8v-4c0-4 1-7.4 4-10z" fill="#e9eef6" stroke="#6b7a96" stroke-width="1"/><circle cx="12" cy="8.8" r="2" fill="#3d8bff" stroke="#6b7a96" stroke-width=".8"/><path d="M8 12.5l-3 4.2h3zM16 12.5l3 4.2h-3z" fill="#ff5a6e"/></g>',
+    medal: '<g><path d="M6.5 1.5h4.2l2.3 6.3H8.8zM17.5 1.5h-4.2L11 7.8h4.2z" fill="#3d8bff"/><path d="M10.7 1.5h2.6l1 6.3h-4.6z" fill="#ff5a6e"/><circle cx="12" cy="14.6" r="6.6" fill="#ffd75e" stroke="#b9860a" stroke-width="1.1"/><circle cx="12" cy="14.6" r="4.6" fill="none" stroke="#e8a317" stroke-width=".8"/><text x="12" y="17.5" text-anchor="middle" font-size="7.6" font-weight="900" fill="#9a6a06" font-family="Arial,sans-serif">1</text></g>',
+    gem: '<g><path d="M6 4h12l4 5-10 12L2 9z" fill="#8fe6ff" stroke="#2a8db8" stroke-width="1" stroke-linejoin="round"/><path d="M2 9h20M7 9l5 12 5-12M7 9l2-5M17 9l-2-5M9 4l3 5 3-5" stroke="#2a8db8" stroke-width=".75" fill="none" stroke-linejoin="round"/><path d="M5 8.4l2-3" stroke="#fff" stroke-width="1.1" stroke-linecap="round" opacity=".9"/></g>'
   };
+  // カバーの絵（400×150・はみ出したぶんは切る）
+  const cvRnd = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const cvStars = (n, seed, h, big) => { const r = cvRnd(seed); let o = ''; for (let k = 0; k < n; k++) { const x = (r() * 400).toFixed(1), y = (r() * h).toFixed(1), z = (r() * (big || 1.4) + 0.5).toFixed(2); o += `<circle cx="${x}" cy="${y}" r="${z}" fill="#fff" opacity="${(0.45 + r() * 0.55).toFixed(2)}"/>`; } return o; };
+  const cvSpark = (x, y, k, c) => `<path transform="translate(${x} ${y}) scale(${k})" d="M0-8Q1-1 8 0Q1 1 0 8Q-1 1-8 0Q-1-1 0-8z" fill="${c || '#fff'}"/>`;
+  const cvCloud = (x, y, k, o) => `<g fill="#fff" opacity="${o || 0.92}" transform="translate(${x} ${y}) scale(${k})"><ellipse cx="0" cy="4" rx="26" ry="13"/><ellipse cx="22" cy="-6" rx="20" ry="16"/><ellipse cx="44" cy="4" rx="22" ry="12"/><rect x="-4" y="4" width="50" height="12" rx="6"/></g>`;
+  const cvTree = (x, b, h, c) => `<g fill="${c}"><path d="M${x} ${b - h}l${h * 0.32} ${h * 0.5}h-${h * 0.64}z"/><path d="M${x} ${b - h * 0.72}l${h * 0.4} ${h * 0.6}h-${h * 0.8}z"/><rect x="${x - h * 0.05}" y="${b - h * 0.14}" width="${h * 0.1}" height="${h * 0.14}" fill="#6b4a2a"/></g>`;
+  const cvFlower = (x, y, k) => `<g transform="translate(${x} ${y}) scale(${k})" fill="#ffc2d8" stroke="#e98bb0" stroke-width="1">${[0, 72, 144, 216, 288].map(a => `<ellipse cx="0" cy="-6" rx="4" ry="6" transform="rotate(${a})"/>`).join('')}<circle r="2.6" fill="#ffe07a" stroke="#d9a520"/></g>`;
+  const COVER_ART = {
+    sky: { bg: 'linear-gradient(180deg,#3f9cff 0%,#8fcbff 65%,#d6edff 100%)', svg: '<circle cx="368" cy="18" r="46" fill="#fff7c2" opacity=".55"/><circle cx="368" cy="18" r="22" fill="#fff6b0"/>' + cvCloud(30, 40, 1) + cvCloud(235, 28, 0.8) + cvCloud(300, 100, 1.15) + cvCloud(110, 112, 0.7, 0.8) },
+    note: { bg: '#fbfaf3', svg: Array.from({ length: 8 }, (_, k) => `<path d="M0 ${22 + k * 18}h400" stroke="#a9c8f0" stroke-width="1"/>`).join('') + '<path d="M46 0v150" stroke="#f19aa6" stroke-width="1.6"/><text x="300" y="70" font-size="24" font-weight="900" font-style="italic" fill="#5b84d6" opacity=".85" text-anchor="middle" transform="rotate(-6 300 70)" font-family="Arial,sans-serif">Study Go!</text>' + cvSpark(372, 40, 1.1, '#ffc83d') + cvSpark(230, 112, 0.8, '#ff8fb8') + '<path d="M90 118q20-14 40 0t40 0" stroke="#22c07e" stroke-width="2.4" fill="none" stroke-linecap="round" opacity=".7"/>' },
+    sunset: { bg: 'linear-gradient(180deg,#ff6f5a 0%,#ffa15e 50%,#ffd79a 100%)', svg: '<circle cx="285" cy="112" r="40" fill="#fff1c4" opacity=".95"/><path d="M0 118Q80 94 160 116T320 110T400 112V150H0z" fill="#8a3a55" opacity=".85"/><path d="M0 134Q100 116 200 132T400 128V150H0z" fill="#55213f"/><path d="M70 40q5-5 10 0q5-5 10 0M110 56q4-4 8 0q4-4 8 0M150 34q4-4 8 0q4-4 8 0" stroke="#6b2a42" stroke-width="2" fill="none" stroke-linecap="round"/>' },
+    chalk: { bg: 'linear-gradient(180deg,#1f4d3c,#173c2f)', svg: '<g fill="#fff" opacity=".8" font-family="Comic Sans MS,Segoe Print,cursive,sans-serif" font-weight="700"><text x="44" y="42" font-size="20">y = ax²</text><text x="186" y="34" font-size="18">a² + b² = c²</text><text x="48" y="96" font-size="16">2H₂ + O₂ → 2H₂O</text><text x="232" y="84" font-size="18">I can do it!</text><text x="290" y="126" font-size="16">S = πr²</text><text x="140" y="128" font-size="14">x = 3</text></g><path d="M20 60q40-6 80 0M180 48q60 4 130-2" stroke="#fff" stroke-width="1.4" opacity=".25" fill="none"/><rect x="0" y="142" width="400" height="8" fill="#8a5a2e"/><rect x="62" y="137" width="16" height="5" rx="2" fill="#fff"/><rect x="88" y="137.5" width="12" height="4.5" rx="2" fill="#ffd75e"/>' },
+    ocean: { bg: 'linear-gradient(180deg,#9be6ff 0%,#3bb4f0 45%,#1d6fd0 100%)', svg: '<circle cx="80" cy="30" r="20" fill="#fff6c8" opacity=".9"/><path d="M300 64l14-32v32z" fill="#fff"/><path d="M316 64l12-24v24z" fill="#ffd75e"/><path d="M292 66h44l-6 8h-32z" fill="#ff5a6e"/><path d="M0 76Q25 66 50 76T100 76T150 76T200 76T250 76T300 76T350 76T400 76V150H0z" fill="#fff" opacity=".22"/><path d="M0 100Q25 90 50 100T100 100T150 100T200 100T250 100T300 100T350 100T400 100V150H0z" fill="#fff" opacity=".2"/><path d="M0 124Q25 114 50 124T100 124T150 124T200 124T250 124T300 124T350 124T400 124V150H0z" fill="#fff" opacity=".18"/>' },
+    forest: { bg: 'linear-gradient(180deg,#d4f5da 0%,#9fe0ad 55%,#5cba76 100%)', svg: '<circle cx="330" cy="34" r="22" fill="#fff8c8"/>' + [[30, 150, 90, '#3f9a5d'], [80, 150, 120, '#2f8a4e'], [140, 150, 80, '#4aa86a'], [200, 150, 110, '#2a7d47'], [255, 150, 86, '#3f9a5d'], [310, 150, 124, '#23703f'], [370, 150, 96, '#2f8a4e']].map(t => cvTree(...t)).join('') + '<path d="M0 138Q100 128 200 138T400 136V150H0z" fill="#3b8a50"/>' },
+    sakura: { bg: 'linear-gradient(180deg,#fff2f7 0%,#ffd0e1 100%)', svg: '<path d="M-6 18Q60 30 110 20T210 34" stroke="#7a4a3a" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M60 26q14 14 10 34M150 24q8-12 26-14" stroke="#7a4a3a" stroke-width="3" fill="none" stroke-linecap="round"/>' + [[30, 20, 1.2], [76, 34, 1], [70, 60, 1.1], [120, 18, 1.3], [178, 12, 1], [196, 34, 1.15], [100, 36, 0.8]].map(f => cvFlower(...f)).join('') + (() => { const r = cvRnd(7); let o = ''; for (let k = 0; k < 26; k++) { const x = (130 + r() * 270).toFixed(1), y = (r() * 150).toFixed(1); o += `<ellipse cx="${x}" cy="${y}" rx="${(3.5 + r() * 3).toFixed(1)}" ry="${(2.2 + r() * 1.5).toFixed(1)}" transform="rotate(${Math.round(r() * 180)} ${x} ${y})" fill="#ff9dbf" opacity="${(0.55 + r() * 0.4).toFixed(2)}"/>`; } return o; })() },
+    night: { bg: 'linear-gradient(180deg,#0a0f33 0%,#1d2a6b 72%,#3a3f8f 100%)', svg: cvStars(60, 11, 150) + '<path d="M332 18a22 22 0 1 0 22 32a17 17 0 1 1-22-32z" fill="#ffe680"/>' + cvSpark(80, 34, 0.9) + cvSpark(250, 60, 0.6) + cvSpark(170, 24, 0.5) + '<path d="M210 30l-60 26" stroke="#fff" stroke-width="1.6" stroke-linecap="round" opacity=".7"/><path d="M0 136l30-10 20 6 30-14 26 10 40-8 30 12 40-6 34 8 40-10 30 6 40-8 40 10V150H0z" fill="#0b1030"/>' },
+    aurora: { bg: 'linear-gradient(180deg,#04122a 0%,#0b2a4a 70%,#123b5c 100%)', svg: '<defs><linearGradient id="sg-au1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3ef0b0" stop-opacity="0"/><stop offset=".55" stop-color="#3ef0b0" stop-opacity=".8"/><stop offset="1" stop-color="#3ef0b0" stop-opacity="0"/></linearGradient><linearGradient id="sg-au2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b06bff" stop-opacity="0"/><stop offset=".5" stop-color="#b06bff" stop-opacity=".7"/><stop offset="1" stop-color="#b06bff" stop-opacity="0"/></linearGradient></defs>' + cvStars(40, 23, 110) + '<path d="M-10 60Q60 10 130 52T270 40T410 30L410 100Q330 112 270 94T130 104T-10 112z" fill="url(#sg-au1)"/><path d="M-10 40Q80 0 170 36T410 20L410 70Q300 86 200 66T-10 80z" fill="url(#sg-au2)" opacity=".8"/><path d="M0 150V118l40-26 30 18 40-30 44 34 30-16 46 28 40-34 50 30 36-20 44 26V150z" fill="#06142a"/>' },
+    galaxy: { bg: 'radial-gradient(ellipse at 28% 50%,#8a4be0 0%,#3a1a7a 32%,#120a33 68%,#05030f 100%)', svg: cvStars(80, 5, 150, 1.6) + '<circle cx="318" cy="70" r="26" fill="#ffb86b"/><path d="M296 62q22-6 44 16" stroke="#e8893a" stroke-width="3" fill="none" opacity=".6"/><ellipse cx="318" cy="70" rx="46" ry="11" fill="none" stroke="#ffe3b3" stroke-width="3" transform="rotate(-14 318 70)"/><circle cx="66" cy="112" r="9" fill="#6bd0ff"/><circle cx="150" cy="30" r="5" fill="#ff8fb8"/>' + cvSpark(210, 110, 0.9) + cvSpark(40, 36, 0.7) },
+    gold: { bg: 'linear-gradient(135deg,#fff2b8 0%,#ffd75e 28%,#e8a317 52%,#fff0a8 74%,#d99a10 100%)', svg: '<path d="M60 0h40L20 150h-40zM170 0h18L108 150H90zM300 0h50L270 150h-50z" fill="#fff" opacity=".22"/>' + cvSpark(80, 40, 1.4) + cvSpark(340, 30, 1) + cvSpark(250, 110, 1.2) + cvSpark(150, 120, 0.7) },
+    rainbow: { bg: 'linear-gradient(180deg,#9fd8ff 0%,#e6f6ff 100%)', svg: ['#ff5a6e', '#ff9a3d', '#ffe14d', '#22c07e', '#3dbbff', '#3d6bff', '#9b6bff'].map((c, k) => `<circle cx="200" cy="200" r="${170 - k * 12}" fill="none" stroke="${c}" stroke-width="12.5" opacity=".85"/>`).join('') + cvCloud(10, 120, 1.2) + cvCloud(320, 118, 1.2) }
+  };
+  // カバー（el: 要素のクラス）。o: {cover, cvImg}
+  function coverHtml(o, cls) {
+    o = o || S.prof; const id = o.cover || 'none';
+    if (id === 'c' && o.cvImg) return `<div class="cover ${cls || ''}"><img src="${esc(o.cvImg)}" alt="" class="cover-img"></div>`;
+    const a = COVER_ART[id];
+    if (!a) return `<div class="cover theme ${cls || ''}"></div>`;
+    return `<div class="cover ${cls || ''}" style="background:${a.bg}"><svg viewBox="0 0 400 150" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${a.svg}</svg></div>`;
+  }
+  const hasCover = o => { o = o || S.prof; return (o.cover === 'c' && !!o.cvImg) || !!COVER_ART[o.cover]; };
   const iconFace = id => { const [k, v] = String(id || 'f:normal').split(':'); if (k === 's' && STUDY[v]) return STUDY[v].face; if (k === 'f') return v; return 'normal'; };
   // アイコン（リング・デコつき）。o: {size, ring, deco, icon, img}
   function avatarHtml(o) {
@@ -602,7 +679,7 @@
 
   // 以前の記録から応用モードの解放を引きつぐ
   function migrateLv() {
-    (S.study.sessions || []).forEach(s => { if (!s.rv && !s.es && !s.adv && SG.UNIT[s.u] && !SG.UNIT[s.u].adv && ADV_OK.includes(s.rank)) S.lv.adv[s.u] = 1; });
+    (S.study.sessions || []).forEach(s => { if (!s.rv && !s.es && !s.adv && SG.UNIT[s.u] && !SG.UNIT[s.u].adv && !SG.UNIT[s.u].elem && ADV_OK.includes(s.rank)) S.lv.adv[s.u] = 1; });
     if (!Array.isArray(S.prof.emb)) S.prof.emb = [];
   }
   // ログインボーナス（ログインした日数で経験値がもらえる）
@@ -630,6 +707,7 @@
     if (r.k === 'icon') pv = avatarHtml({ icon: r.id, size: 40, ring: 'none', deco: 'none' });
     else if (r.k === 'ring') pv = avatarHtml({ size: 40, ring: r.id, deco: 'none' });
     else if (r.k === 'deco') pv = `<span class="rw-deco"><svg viewBox="0 0 24 24" aria-hidden="true">${DECO_SVG[r.id]}</svg></span>`;
+    else if (r.k === 'cover') pv = coverHtml({ cover: r.id }, 'rw-cv');
     else pv = `<span class="rw-ph">${ICON.spark}</span>`;
     return `<li>${pv}<span class="grow"><b>${esc(r.name)}</b><small>Lv.${r.lv}</small></span></li>`;
   }
@@ -721,6 +799,10 @@
   // ================= tutorial =================
   let tut = null;
   const GENDERS = [['boy', '男子'], ['girl', '女子'], ['none', '答えない']];
+  // 学年（7 = 小学生・Beta）
+  const GRADES = [[7, '小学生（3〜6年・Beta）'], [1, '中学1年生'], [2, '中学2年生'], [3, '中学3年生']];
+  const uSubName = u => (u.elem && u.sub === 'ma' ? '算数' : SG.SUBJ[u.sub].name);
+  const gradeName = g => (+g === 7 ? '小学生（Beta）' : g ? `中学${g}年生` : '—');
   const JUKU = [['juku', '塾に通っている'], ['tutor', '家庭教師がいる'], ['both', '塾も家庭教師も'], ['none', 'どちらもない']];
   // ショート式の説明カード（短い言葉だけ・自動で次へ）
   const FEATS = [
@@ -811,7 +893,7 @@
       body = `${fuwa(`${p.name}…すてきな名前だね…`, 'shy')}<h2>性別</h2><p class="lead">あてはまるものを選んでね</p><div class="opts">${GENDERS.map(([v, l]) => `<button class="opt ${p.gender === v ? 'on' : ''}" data-act="tset" data-k="gender" data-v="${v}">${l}</button>`).join('')}</div>`;
       canNext = !!p.gender;
     } else if (st === 3) {
-      body = `${fuwa('いま、中学何年生…？', 'question')}<h2>学年</h2><p class="lead">学年に合った単元が最初に表示されるよ</p><div class="opts">${[1, 2, 3].map(g => `<button class="opt ${p.grade === g ? 'on' : ''}" data-act="tset" data-k="grade" data-v="${g}">中学${g}年生</button>`).join('')}</div>`;
+      body = `${fuwa('いま、何年生…？', 'question')}<h2>学年</h2><p class="lead">学年に合った単元が最初に表示されるよ</p><div class="opts">${GRADES.map(([g, l]) => `<button class="opt ${p.grade === g ? 'on' : ''}" data-act="tset" data-k="grade" data-v="${g}">${l}</button>`).join('')}</div>`;
       canNext = !!p.grade;
     } else {
       body = `${fuwa('塾や家庭教師で勉強してる…？', 'normal')}<h2>塾・家庭教師</h2><p class="lead">タイマーの場所選びに使うよ</p><div class="opts">${JUKU.map(([v, l]) => `<button class="opt ${p.juku === v ? 'on' : ''}" data-act="tset" data-k="juku" data-v="${v}">${l}</button>`).join('')}</div>`;
@@ -881,7 +963,7 @@
       </div>
       ${nn ? `<section class="card tight"><div class="row"><span class="sdot" style="background:${nn.s.color};width:12px;height:36px;border-radius:6px"></span><div class="grow"><div class="sub">${nn.now ? 'いまの予定' : 'つぎの予定'}</div><b>${esc(nn.s.name)}</b></div><span class="tag ${nn.now ? 'ac' : ''}">${hm(nn.s.start)}〜${hm(nn.s.end)}</span></div></section>` : ''}
       <div class="sec-title">苦手な単元</div>
-      ${weakUnits.length ? weakUnits.map(({ u, w }) => `<button class="list-btn" data-act="weakUnit" data-u="${u.id}"><span class="unit-ico" style="background:${subColor(u.sub)};color:${subInk(u.sub)};width:36px;height:36px;font-size:14px">${SG.SUBJ[u.sub].short}</span><span class="grow"><b style="display:block">${esc(SG.UNIT_NAMES[u.id])}</b><span class="sub">${SG.SUBJ[u.sub].name}・${SG.gradeLabel(u)}${wrongOf(u.id).length ? `・復習 ${wrongOf(u.id).length}問` : ''}</span></span><span class="pc ${pcCls(w)}" style="font-weight:900">${w}%</span>${ICON.chev}</button>`).join('') : `<div class="card empty">${fuwa('スタディーズをプレイすると、苦手な単元がここに出るよ…', 'question', 'sm')}</div>`}
+      ${weakUnits.length ? weakUnits.map(({ u, w }) => `<button class="list-btn" data-act="weakUnit" data-u="${u.id}"><span class="unit-ico" style="background:${subColor(u.sub)};color:${subInk(u.sub)};width:36px;height:36px;font-size:14px">${SG.SUBJ[u.sub].short}</span><span class="grow"><b style="display:block">${esc(SG.UNIT_NAMES[u.id])}</b><span class="sub">${uSubName(u)}・${SG.gradeLabel(u)}${wrongOf(u.id).length ? `・復習 ${wrongOf(u.id).length}問` : ''}</span></span><span class="pc ${pcCls(w)}" style="font-weight:900">${w}%</span>${ICON.chev}</button>`).join('') : `<div class="card empty">${fuwa('スタディーズをプレイすると、苦手な単元がここに出るよ…', 'question', 'sm')}</div>`}
       ${recent.length ? `<div class="sec-title">さいきんの結果</div><section class="card tight">${recent.map(s => `<div class="kv"><span class="row" style="gap:8px"><span class="sdot" style="background:${subColor(s.s)}"></span><span>${esc(SG.UNIT_NAMES[s.u] || s.u)}${s.rv ? ' <span class="tag">復習</span>' : ''}</span></span><span class="row" style="gap:8px"><span class="sub">${s.c}/${s.n}</span><b style="width:22px;text-align:center">${s.rank}</b></span></div>`).join('')}</section>` : ''}`;
     return {
       html: layout({ head: `<div class="brand grow"><img src="img/icon-192.png" alt="" width="30" height="30"><h1>Study <b>Go</b></h1></div><button class="me-chip" data-act="nav" data-to="profile" aria-label="プロフィール（Lv.${myLv()}）">${avatarHtml({ size: 30, noDeco: true })}<b>Lv.${myLv()}</b></button><button class="icon-btn" data-act="nav" data-to="settings" aria-label="設定">${ICON.gear}</button>`, body }),
@@ -897,14 +979,16 @@
   function study() {
     const sub = S.ui.sub || 'ma';
     const grade = S.ui.grade || (S.profile && S.profile.grade) || 1;
-    const G = sub === 'so' ? [[1, '地理'], [2, '歴史'], [3, '公民'], [9, '特別（入試）'], ['all', 'すべて']]
-      : [[1, '1年'], [2, '2年'], [3, '3年'], [9, sub === 'en' || sub === 'sc' ? '特別（入試）' : '入試'], ['all', 'すべて']];
-    const units = SG.UNITS.filter(u => u.sub === sub && (grade === 'all' || u.grade === grade || (u.grade === 0 && grade !== 9)));
+    const G = [[7, '小学生']].concat(sub === 'so' ? [[1, '地理'], [2, '歴史'], [3, '公民'], [9, '特別（入試）'], ['all', 'すべて']]
+      : [[1, '中1'], [2, '中2'], [3, '中3'], [9, sub === 'en' || sub === 'sc' ? '特別（入試）' : '入試'], ['all', 'すべて']]);
+    const units = SG.UNITS.filter(u => u.sub === sub && (grade === 'all' || u.grade === grade || (u.grade === 0 && grade !== 9 && grade !== 7)));
+    const subName = s => (s.id === 'ma' && grade === 7 ? '算数' : s.name);
     const body = `
-      <div class="seg subj-tabs" role="tablist">${SG.SUBJECTS.map(s => `<button role="tab" aria-selected="${s.id === sub}" class="${s.id === sub ? 'on ac' : ''}" data-act="sub" data-v="${s.id}">${s.name}</button>`).join('')}</div>
-      <div class="chips" role="tablist">${G.map(([v, l]) => `<button class="chip ${String(grade) === String(v) ? 'on' : ''}" data-act="grade" data-v="${v}">${l}</button>`).join('')}</div>
-      ${sub === 'ja' && grade !== 9 && grade !== 'all' ? '<p class="sub" style="margin:4px 2px 10px">国語の単元は全学年共通だよ</p>' : ''}
-      ${sub === 'so' && grade !== 9 && grade !== 'all' ? `<p class="sub" style="margin:4px 2px 10px">${['', '地理的分野（主に中1〜中2）', '歴史的分野（主に中1〜中3）', '公民的分野（主に中3）'][grade] || ''}</p>` : ''}
+      <div class="seg subj-tabs" role="tablist">${SG.SUBJECTS.map(s => `<button role="tab" aria-selected="${s.id === sub}" class="${s.id === sub ? 'on ac' : ''}" data-act="sub" data-v="${s.id}">${subName(s)}</button>`).join('')}</div>
+      <div class="chips" role="tablist">${G.map(([v, l]) => `<button class="chip ${String(grade) === String(v) ? 'on' : ''}" data-act="grade" data-v="${v}">${l}${v === 7 ? '<small class="beta">Beta</small>' : ''}</button>`).join('')}</div>
+      ${grade === 7 ? '<p class="sub" style="margin:4px 2px 10px">小学生（Beta）：小学3〜6年生の基礎の問題だよ。応用モードはまだないよ。</p>' : ''}
+      ${sub === 'ja' && grade !== 9 && grade !== 7 && grade !== 'all' ? '<p class="sub" style="margin:4px 2px 10px">国語の単元は全学年共通だよ</p>' : ''}
+      ${sub === 'so' && grade !== 9 && grade !== 7 && grade !== 'all' ? `<p class="sub" style="margin:4px 2px 10px">${['', '地理的分野（主に中1〜中2）', '歴史的分野（主に中1〜中3）', '公民的分野（主に中3）'][grade] || ''}</p>` : ''}
       ${units.length ? units.map(unitCard).join('') : '<div class="empty">この学年の単元はないよ</div>'}`;
     return {
       html: layout({ title: '勉強', body }), docTitle: '勉強',
@@ -937,6 +1021,7 @@
   }
   // 応用モード（スタディーズで B ランク以上をとると解放）
   function advRow(u) {
+    if (u.elem) return ''; // 小学生（Beta）は基礎のみ
     const aid = SG.advId(u.id);
     if (!S.lv.adv[u.id]) return `<button class="adv-btn lock" data-act="advLock" data-u="${u.id}">${ICON.lock}<span class="grow"><b>応用モード</b><small>スタディーズで B ランク以上をとると解放</small></span></button>`;
     const ss = sessionsOf(s => s.u === aid); const best = ss.length ? Math.max(...ss.map(s => s.sc || 0)) : null; const wa = wrongOf(aid).length;
@@ -951,7 +1036,7 @@
     if (!s) return { html: layout({ title: 'アンダースタンド', back: true, body: '<div class="empty">解説がありません</div>' }) };
     const last = i === sl.length - 1;
     const body = `<div class="slides-wrap">
-      <div class="row" style="gap:8px;margin-top:4px"><span class="sdot" style="background:${subColor(u.sub)}"></span><span class="sub">${SG.SUBJ[u.sub].name}・${esc(u.name)}</span></div>
+      <div class="row" style="gap:8px;margin-top:4px"><span class="sdot" style="background:${subColor(u.sub)}"></span><span class="sub">${uSubName(u)}・${esc(u.name)}</span></div>
       <article class="card slide" style="margin-top:10px">
         <span class="tag ac">${i + 1} / ${sl.length}</span>
         <h2>${esc(s[0])}</h2>
@@ -1078,17 +1163,17 @@
       area = `<div class="order-ans${q.sep ? ' seq' : ''}" id="oa" data-empty="${q.sep ? '古いものから順にタップしてならべよう' : nExtra ? 'ここに単語をならべよう（使わない語が1つ）' : 'ここに単語をならべよう'}">${it.picked.map((ti, k) => `<button class="tile" data-act="unpick" data-k="${k}">${esc(it.tiles[ti])}</button>`).join(q.sep ? '<span class="seq-ar" aria-hidden="true">→</span>' : '')}</div><div class="order-pool">${it.tiles.map((t, k) => `<button class="tile ${it.picked.includes(k) ? 'used' : ''}" data-act="tpick" data-k="${k}">${esc(t)}</button>`).join('')}</div>`;
     } else {
       const inp = q.inp || 'math';
-      const ph = { math: '答えを入力（例：3/4、x = 2）', en: '英語で入力', kana: 'ひらがなで入力', ja: '答えを入力', num: '数字で入力' }[inp];
+      const ph = { math: u.elem ? '答えを入力（例：12、3/4）' : '答えを入力（例：3/4、x = 2）', en: '英語で入力', kana: 'ひらがなで入力', ja: '答えを入力', num: '数字で入力' }[inp];
       const un = inp === 'num' && q.un ? `<span class="un" aria-hidden="true">${esc(q.un)}</span>` : '';
       area = `<div class="answer-in${un ? ' has-un' : ''}"><input id="ans" class="input" data-key="akey" placeholder="${ph}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" ${inp === 'math' ? 'inputmode="text"' : inp === 'num' ? 'inputmode="decimal"' : ''} aria-label="答え${q.un && inp === 'num' ? '（単位：' + esc(q.un) + '）' : ''}" value="${esc(it.user || '')}" ${it.answered ? 'disabled' : ''}>${un}</div>
-        ${inp === 'math' && !it.answered ? keypadHtml(q) : ''}
+        ${inp === 'math' && !it.answered ? (u.elem ? keypadElem() : keypadHtml(q)) : ''}
         ${inp === 'kana' ? '<p class="sub" style="margin:6px 2px 0">カタカナで入力しても大丈夫だよ</p>' : ''}
         ${inp === 'num' ? '<p class="sub" style="margin:6px 2px 0">数字だけでOK（単位をつけても大丈夫）</p>' : ''}`;
     }
     const fb = it.answered ? feedbackHtml(it) : '';
     const body = `
       <div class="qtop"><button class="icon-btn" data-act="quit" aria-label="やめる">${ICON.x}</button><div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${N}" aria-valuenow="${quiz.i + 1}"><i style="width:${(quiz.i + (it.answered ? 1 : 0)) / N * 100}%"></i></div><span class="qnum">${quiz.i + 1}/${N}</span></div>
-      <div class="mode-tag"><span class="tag" style="background:${subColor(u.sub)};color:${subInk(u.sub)}">${SG.SUBJ[u.sub].name}</span><span class="tag">${esc(q.tag || u.name)}</span><span class="tag ac">${modeLbl}</span>${q.adv ? '<span class="tag adv">応用</span>' : ''}${it.rv ? '<span class="tag warn">復習</span>' : ''}</div>
+      <div class="mode-tag"><span class="tag" style="background:${subColor(u.sub)};color:${subInk(u.sub)}">${uSubName(u)}</span><span class="tag">${esc(q.tag || u.name)}</span><span class="tag ac">${modeLbl}</span>${q.adv ? '<span class="tag adv">応用</span>' : ''}${it.rv ? '<span class="tag warn">復習</span>' : ''}</div>
       <section class="qcard">
         ${q.passage ? `<div class="passage-h">本文</div><div class="passage ${isEn ? 'en' : ''}">${fmt(q.passage)}</div>` : ''}
         <div class="qtext">${fmt(q.q)}</div>
@@ -1167,9 +1252,12 @@
       return `<label class="fspot${st}" style="left:${p.x.toFixed(2)}%;top:${p.y.toFixed(2)}%"><span class="fk">${esc(p.k)}</span><input class="fbox" data-k="${esc(p.k)}" data-in="fin" data-key="fkey" value="${esc(it.vals[p.k] || '')}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" aria-label="（${esc(p.k)}）に書きこむ答え" ${it.answered ? 'disabled' : ''}></label>`;
     }).join('')}</div></div>`;
   }
+  function keypadElem() {
+    return `<div class="keypad" aria-label="記号の入力補助">${['.', '/', ':'].map(k => `<button type="button" data-act="key" data-k="${k}" aria-label="${k === '/' ? '分数の線' : k === ':' ? '比の記号' : '小数点'}">${k}</button>`).join('')}<button type="button" class="wide" data-act="key" data-k="BS" aria-label="1文字消す">⌫ 消す</button></div><p class="sub" style="margin:6px 2px 0">分数は 3/4 のように「/」で入力してね（帯分数は仮分数になおしてね）。比は 2:3 のように入力するよ。</p>`;
+  }
   function keypadHtml(q) {
     const vars = uniq((SG.plain(q.a).match(/[a-z]/g) || []).filter(c => 'xyabnmp'.includes(c))).slice(0, 3);
-    const keys = ['−', '+', '×', '÷', '/', '=', '(', ')', ',', '²', '√', '±', '.', ':', '≦', '≧', '°'].concat(vars.length ? vars : ['x', 'y']);
+    const keys = ['−', '+', '×', '÷', '/', '=', '(', ')', ',', '²', '√', '±', '.', ':', '≦', '≧', '°'].concat(/π/.test(String(q.a)) ? ['π'] : []).concat(vars.length ? vars : ['x', 'y']);
     return `<div class="keypad" aria-label="記号の入力補助">${keys.map(k => `<button type="button" data-act="key" data-k="${esc(k)}" aria-label="${esc(k)}">${esc(k)}</button>`).join('')}<button type="button" class="wide" data-act="key" data-k="BS" aria-label="1文字消す">⌫ 消す</button></div><p class="sub" style="margin:6px 2px 0">分数は 3/4、累乗は x²、ルートは √2 のように入力してね</p>`;
   }
   function answer(it, user, ok) {
@@ -1233,7 +1321,7 @@
     ses.xp = xp; if (cnt) ses.x2 = 1;
     // 応用モードの解放（ふつうのスタディーズで B ランク以上）
     let unlock = false;
-    if (!u.adv && !z.review && !z.essayOnly && ADV_OK.includes(rank) && !S.lv.adv[z.uid]) { S.lv.adv[z.uid] = 1; unlock = true; }
+    if (!u.adv && !u.elem && !z.review && !z.essayOnly && ADV_OK.includes(rank) && !S.lv.adv[z.uid]) { S.lv.adv[z.uid] = 1; unlock = true; }
     S.study.sessions.push(ses); if (S.study.sessions.length > 800) S.study.sessions = S.study.sessions.slice(-800);
     save(); beep('done');
     go('result', { ses, items: items.map(x => ({ q: x.q, ok: x.ok, user: x.user })), xp: { xp, cnt, exp0, before, after }, unlock }, { replace: true });
@@ -1290,7 +1378,9 @@
     const embs = (pr.emb || []).filter(id => EMB[id] && EMB[id].ok());
     const owned = EMBLEMS.filter(e => e.ok()).length;
     const rws = p.allRw ? REWARDS : REWARDS.filter(r => r.lv > li.L).slice(0, 6);
-    const body = `<div class="prof">
+    const body = `<div class="prof${hasCover() ? ' has-cover' : ''}">
+      ${hasCover() ? coverHtml(S.prof, 'prof-cover') : ''}
+      <button class="prof-cv-btn" data-act="editCover" aria-label="カバーを変える">${ICON.pen}カバー</button>
       <div class="prof-top">
         <div class="prof-av">
           <svg class="prof-ring" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="${R0}" class="pr-track"/><circle cx="100" cy="100" r="${R0}" class="pr-val" stroke-dasharray="${C0}" stroke-dashoffset="${(C0 * (1 - w)).toFixed(1)}" transform="rotate(-90 100 100)"/></svg>
@@ -1330,6 +1420,7 @@
       html: layout({ title: 'プロフィール', back: true, body }), docTitle: 'プロフィール',
       h: {
         editAv() { avatarEditor(); },
+        editCover() { coverEditor(); },
         editName() { nameEditor(); },
         editPhrase() { phraseEditor(); },
         editEmb() { embEditor(); },
@@ -1347,12 +1438,12 @@
     const grid = () => {
       if (tab === 'icon') {
         return `<div class="ae-h">ふわりん</div><div class="ae-grid">${ICON_FACES.map(([f, lv]) => it(d.icon === 'f:' + f, lv, avatarHtml({ icon: 'f:' + f, size: 52, ring: 'none', deco: 'none' }), 'icon', 'f:' + f, 'ふわりん')).join('')}</div>
-          <div class="ae-h">勉強しているふわりん</div><div class="ae-grid">${Object.entries(STUDY).map(([id, s]) => it(d.icon === 's:' + id, s.lv, avatarHtml({ icon: 's:' + id, size: 52, ring: 'none', deco: 'none' }), 'icon', 's:' + id, s.name)).join('')}</div>
+          <div class="ae-h">勉強しているふわりん</div><div class="ae-grid">${Object.entries(STUDY).sort((a, b) => a[1].lv - b[1].lv).map(([id, s]) => it(d.icon === 's:' + id, s.lv, avatarHtml({ icon: 's:' + id, size: 52, ring: 'none', deco: 'none' }), 'icon', 's:' + id, s.name)).join('')}</div>
           <div class="ae-h">自分の画像</div><div class="ae-grid">${d.img ? it(d.icon === 'c', 1, avatarHtml({ icon: 'c', img: d.img, size: 52, ring: 'none', deco: 'none' }), 'icon', 'c', '自分の画像') : ''}<button type="button" class="ae-it up" data-ae="upload">${ICON.plus}<small>${d.img ? '画像を変える' : '画像をえらぶ'}</small></button></div>
           <p class="sub" style="margin:6px 2px 0">画像は正方形に切りとって、この端末とクラウドのセーブデータに保存されるよ。</p>`;
       }
-      if (tab === 'ring') return `<div class="ae-grid">${Object.entries(RINGS).map(([id, r]) => it(d.ring === id, r.lv, avatarHtml(Object.assign({}, d, { ring: id, deco: 'none', size: 52 })), 'ring', id, `リング：${r.name}`) + '').join('')}</div><p class="sub" style="margin:6px 2px 0">${Object.entries(RINGS).filter(([, r]) => r.lv > 1).map(([, r]) => `${r.name} Lv.${r.lv}`).join('・')}</p>`;
-      return `<div class="ae-grid">${Object.entries(DECOS).map(([id, x]) => it(d.deco === id, x.lv, id === 'none' ? `<span class="ae-none">なし</span>` : `<span class="rw-deco lg"><svg viewBox="0 0 24 24" aria-hidden="true">${DECO_SVG[id]}</svg></span>`, 'deco', id, `デコ：${x.name}`)).join('')}</div><p class="sub" style="margin:6px 2px 0">${Object.entries(DECOS).filter(([, x]) => x.lv > 1).map(([, x]) => `${x.name} Lv.${x.lv}`).join('・')}</p>`;
+      if (tab === 'ring') return `<div class="ae-grid">${RING_IDS.map(id => it(d.ring === id, RINGS[id].lv, avatarHtml(Object.assign({}, d, { ring: id, deco: 'none', size: 52 })), 'ring', id, `リング：${RINGS[id].name}`)).join('')}</div><p class="sub" style="margin:6px 2px 0">カギのマークは、そのレベルになると使えるよ。</p>`;
+      return `<div class="ae-grid">${DECO_IDS.map(id => it(d.deco === id, DECOS[id].lv, id === 'none' ? `<span class="ae-none">なし</span>` : `<span class="rw-deco lg"><svg viewBox="0 0 24 24" aria-hidden="true">${DECO_SVG[id]}</svg></span>`, 'deco', id, `デコ：${DECOS[id].name}`)).join('')}</div><p class="sub" style="margin:6px 2px 0">カギのマークは、そのレベルになると使えるよ。</p>`;
     };
     const draw = bg => {
       bg.querySelector('.ae-prev').innerHTML = avatarHtml(Object.assign({}, d, { size: 104 }));
@@ -1381,19 +1472,48 @@
       }
     });
   }
-  // 自分の画像を正方形（192px）に切りとって小さくする
-  function loadIcon(f, cb) {
+  // カバーをえらぶ
+  function coverEditor() {
+    const d = { cover: S.prof.cover || 'none', cvImg: S.prof.cvImg || '' }; const L = myLv();
+    const ids = Object.keys(COVERS).sort((a, b) => COVERS[a].lv - COVERS[b].lv);
+    const it = (id, lv, inner, label) => `<button type="button" class="cv-it${d.cover === id ? ' on' : ''}${lv > L ? ' lock' : ''}" data-cv="${id}" aria-pressed="${d.cover === id}" aria-label="${esc(label)}${lv > L ? `（Lv.${lv}で解放）` : ''}">${inner}<span class="cv-nm">${esc(label)}</span>${lv > L ? `<span class="ae-lock">${ICON.lock}Lv.${lv}</span>` : ''}</button>`;
+    const draw = bg => {
+      bg.querySelector('.cv-prev').innerHTML = coverHtml(d, 'cv-big') + `<span class="cv-av">${avatarHtml({ size: 64 })}</span>`;
+      bg.querySelector('.cv-grid').innerHTML = ids.map(id => it(id, COVERS[id].lv, coverHtml({ cover: id }, 'cv-sm'), COVERS[id].name)).join('')
+        + (d.cvImg ? it('c', 1, coverHtml({ cover: 'c', cvImg: d.cvImg }, 'cv-sm'), '自分の画像') : '')
+        + `<button type="button" class="cv-it up" data-cv-up="1">${ICON.plus}<small>${d.cvImg ? '画像を変える' : '自分の画像をえらぶ'}</small></button>`;
+    };
+    modal({
+      title: 'カバーを変える', focus: false,
+      body: `<div class="cvx"><div class="cv-prev"></div><div class="cv-grid"></div><p class="sub" style="margin:8px 2px 0">自分の画像は横長（8:3）に切りとって、この端末とクラウドのセーブデータに保存されるよ。</p><input type="file" accept="image/*" class="cv-file" hidden></div>`,
+      buttons: [{ label: '保存', cls: 'primary', act: () => { S.prof.cover = d.cover; S.prof.cvImg = d.cvImg; save(); beep('ok'); toast('カバーを変えたよ'); render(); } }, { label: 'やめる' }],
+      onOpen(bg) {
+        draw(bg);
+        const file = bg.querySelector('.cv-file');
+        bg.addEventListener('click', e => {
+          if (e.target.closest('[data-cv-up]')) { file.click(); return; }
+          const b = e.target.closest('[data-cv]'); if (!b) return;
+          const id = b.dataset.cv; const lv = id === 'c' ? 1 : COVERS[id].lv;
+          if (lv > L) { toast(`Lv.${lv} になると使えるよ`); return; }
+          d.cover = id; beep('tap'); draw(bg);
+        });
+        file.addEventListener('change', () => { const f = file.files && file.files[0]; file.value = ''; loadIcon(f, url => { d.cvImg = url; d.cover = 'c'; draw(bg); }, { w: 720, h: 270, q: 0.78 }); });
+      }
+    });
+  }
+  // 自分の画像を切りとって小さくする（アイコンは正方形192px・カバーは720×270）
+  function loadIcon(f, cb, sz) {
     if (!f) return;
     if (!/^image\//.test(f.type)) { toast('画像ファイルをえらんでね'); return; }
     if (f.size > 20e6) { toast('画像が大きすぎるよ（20MBまで）'); return; }
     const url = URL.createObjectURL(f); const im = new Image();
     im.onload = () => {
-      const Z = 192; const c = document.createElement('canvas'); c.width = c.height = Z; const x = c.getContext('2d');
-      const m = Math.min(im.naturalWidth, im.naturalHeight);
-      x.fillStyle = '#fff'; x.fillRect(0, 0, Z, Z);
-      x.drawImage(im, (im.naturalWidth - m) / 2, (im.naturalHeight - m) / 2, m, m, 0, 0, Z, Z);
+      const W = (sz && sz.w) || 192, H = (sz && sz.h) || 192; const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+      const iw = im.naturalWidth, ih = im.naturalHeight; const k = Math.min(iw / W, ih / H); const sw = W * k, sh = H * k;
+      x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
+      x.drawImage(im, (iw - sw) / 2, (ih - sh) / 2, sw, sh, 0, 0, W, H);
       URL.revokeObjectURL(url);
-      let du = ''; try { du = c.toDataURL('image/jpeg', 0.84); } catch (e) { du = ''; }
+      let du = ''; try { du = c.toDataURL('image/jpeg', (sz && sz.q) || 0.84); } catch (e) { du = ''; }
       if (!du || du.length < 100) { toast('画像を読みこめなかったよ'); return; }
       cb(du);
     };
@@ -1532,7 +1652,7 @@
       </section>
       <div class="sec-title">単元ごとの苦手率</div>
       <div class="chips">${[['all', 'すべて']].concat(SG.SUBJECTS.map(s => [s.id, s.name])).map(([v, l]) => `<button class="chip ${fs === v ? 'on' : ''}" data-act="wsub" data-v="${v}">${l}</button>`).join('')}</div>
-      ${units.length ? units.map(({ u, w, n }) => `<button class="list-btn" data-act="wu" data-u="${u.id}"><span class="sdot" style="background:${subColor(u.sub)};height:34px;width:6px;border-radius:3px"></span><span class="wu grow"><span class="nm"><b>${esc(SG.UNIT_NAMES[u.id])}</b><span class="sub">${SG.SUBJ[u.sub].name}・${SG.gradeLabel(u)}・${n}回</span><div class="bar" style="margin-top:6px;height:6px"><i style="width:${Math.max(w, 1)}%;background:${w >= 50 ? 'var(--ng)' : w >= 25 ? 'var(--warn)' : 'var(--ok)'}"></i></div></span><span class="pc ${pcCls(w)}">${w}%</span></span>${ICON.chev}</button>`).join('') : '<div class="empty">この教科はまだプレイしていないよ</div>'}`;
+      ${units.length ? units.map(({ u, w, n }) => `<button class="list-btn" data-act="wu" data-u="${u.id}"><span class="sdot" style="background:${subColor(u.sub)};height:34px;width:6px;border-radius:3px"></span><span class="wu grow"><span class="nm"><b>${esc(SG.UNIT_NAMES[u.id])}</b><span class="sub">${uSubName(u)}・${SG.gradeLabel(u)}・${n}回</span><div class="bar" style="margin-top:6px;height:6px"><i style="width:${Math.max(w, 1)}%;background:${w >= 50 ? 'var(--ng)' : w >= 25 ? 'var(--warn)' : 'var(--ok)'}"></i></div></span><span class="pc ${pcCls(w)}">${w}%</span></span>${ICON.chev}</button>`).join('') : '<div class="empty">この教科はまだプレイしていないよ</div>'}`;
     return {
       html: layout({ title: '苦手率', body }), docTitle: '苦手率',
       h: { wsub(b) { S.ui.weakSub = b.dataset.v; save(); render(); }, wu(b) { go('weakUnit', { u: b.dataset.u }); }, tbl: toggleTable },
@@ -1546,7 +1666,7 @@
     const wr = wrongOf(p.u).length; const w = unitWeak(p.u);
     const chart = ss.length ? lineChart({ labels: ss.map(s => md(s.d)), series: [{ name: '苦手率', color: subColor(u.sub), values: ss.map(s => 100 - pct(s.c, s.n)) }], unit: '%', yMax: 100, title: '苦手率の推移', xName: '日付' }) : '';
     const body = `
-      <div class="row" style="gap:8px;margin:4px 0 10px"><span class="sdot" style="background:${subColor(u.sub)}"></span><span class="sub">${SG.SUBJ[u.sub].name}・${SG.gradeLabel(u)}</span></div>
+      <div class="row" style="gap:8px;margin:4px 0 10px"><span class="sdot" style="background:${subColor(u.sub)}"></span><span class="sub">${uSubName(u)}・${SG.gradeLabel(u)}</span></div>
       <section class="card">
         <div class="row between"><h2 style="margin:0">${esc(u.name)}</h2>${w !== null ? `<span class="pc ${pcCls(w)}" style="font-size:24px;font-weight:900">${w}%</span>` : ''}</div>
         <p class="sub" style="margin:4px 0 10px">苦手率（直近5回）</p>
@@ -1847,7 +1967,16 @@
   const PREF_TXT = PREFS.length <= 3 ? PREFS.map(p => p.short).join('・') : `近畿の${PREFS.length}府県`;
   let schAll = null, schMap = null;
   const SCH_LIST = () => schAll || (schAll = PREFS.flatMap(p => p.list));
-  const schById = id => { if (!schMap) { schMap = new Map(); SCH_LIST().forEach(s => schMap.set(s.id, s)); } return (id && schMap.get(id)) || null; };
+  // 自分で登録した高校（リストにない高校・近畿以外の高校）。id は cu- ではじまる
+  const CUSTOM_MAX = 10;
+  const customList = () => (Array.isArray(S.exam.custom) ? S.exam.custom : (S.exam.custom = []));
+  const schById = id => {
+    if (!id) return null;
+    if (String(id).indexOf('cu-') === 0) return customList().find(s => s.id === id) || null;
+    if (!schMap) { schMap = new Map(); SCH_LIST().forEach(s => schMap.set(s.id, s)); }
+    return schMap.get(id) || null;
+  };
+  const prefShortOf = s => (s.custom ? (s.area || '自分で登録') : prefById(s.pref).short);
   const schIds = () => { const a = Array.isArray(S.exam.schools) ? S.exam.schools : []; return [0, 1, 2].map(i => (schById(a[i]) ? a[i] : null)); };
   const mySchools = () => schIds().map(schById);
   const schDev = s => s.v[1]; // 目標は高いほうの偏差値で考える
@@ -2041,7 +2170,7 @@
     const slotHtml = (s, i) => (s
       ? `<button class="xs-slot" data-act="sch" data-slot="${i}" aria-label="${RANK_TXT[i]}：${esc(schLabel(s))}。タップして変える">
           <span class="xs-rk r${i + 1}">${i + 1}</span>
-          <span class="xs-sm"><small class="xs-rt">${RANK_TXT[i]}・${prefById(s.pref).short}</small><b>${esc(s.n)}</b><span class="xs-tags">${s.d ? `<span class="xs-d">${esc(s.d)}</span>` : ''}${schKindTag(s)}${schSubjTag(s)}</span></span>
+          <span class="xs-sm"><small class="xs-rt">${RANK_TXT[i]}・${esc(prefShortOf(s))}${s.custom ? '（自分で登録）' : ''}</small><b>${esc(s.n)}</b><span class="xs-tags">${s.d ? `<span class="xs-d">${esc(s.d)}</span>` : ''}${schKindTag(s)}${schSubjTag(s)}</span></span>
           <span class="xs-dv${s.v[0] !== s.v[1] ? ' rg' : ''}"><b>${schDevTxt(s)}</b><small>偏差値</small></span>
         </button>`
       : `<button class="xs-slot empty" data-act="sch" data-slot="${i}">
@@ -2069,13 +2198,13 @@
         <p class="xg-foot">平均55点 ＝ 偏差値50・偏差値1 ＝ 1.5点で計算（偏差値に幅があるときは高いほう）</p>`;
     const recHtml = rec ? `<div class="xs-rec"><span class="xs-rec-ic">${ICON.spark}</span><div class="grow"><small>志望校に${rec.k}が${rec.n}校</small><b>【${CAT_T[rec.cat]}】がおすすめ！</b></div><button class="btn sm primary" data-act="toCat" data-c="${rec.cat}">見る</button></div>` : '';
     const goalCard = `<section class="card xsch">
-        <div class="xs-head"><span class="xg-ic">${ICON.school}</span><div class="grow"><b>志望校</b><small>第1〜第3志望まで登録できます</small></div><span class="tag ac">${schs.some(Boolean) ? [...new Set(schs.filter(Boolean).map(x => x.pref))].map(id => prefById(id).short).join('・') : PREF_TXT}</span></div>
+        <div class="xs-head"><span class="xg-ic">${ICON.school}</span><div class="grow"><b>志望校</b><small>第1〜第3志望まで登録できます</small></div><span class="tag ac">${schs.some(Boolean) ? esc([...new Set(schs.filter(Boolean).map(prefShortOf))].join('・')) : PREF_TXT}</span></div>
         <div class="xs-slots">${schs.map(slotHtml).join('')}</div>
         ${mapHtml}
         ${goalHtml}
         ${recHtml}
         <div class="xs-btns"><button class="btn ghost sm" data-act="xiGoal">${ICON.target}偏差値を入れる</button><button class="btn ghost sm" data-act="xiTips">${ICON.alert}注意点を見る</button></div>
-        <p class="xs-note">※登録した志望校の情報は、この先作る【アプリ内でできるGo模試】に使用します。</p>
+        <p class="xs-note">※登録した志望校の情報は、【Go模試】の志望校判定にも使います。リストにない高校は、えらぶ画面の「その他」から自分で登録できます。</p>
       </section>`;
     // 志望校の学科と入試の教科
     const regs = schs.map((x, i) => (x ? { x, i } : null)).filter(Boolean);
@@ -2087,7 +2216,7 @@
           ${x.subj && x.memo ? `<p class="xs-mm">${esc(x.memo)}</p>` : ''}
           ${x.note ? `<p class="xs-nt">※${esc(x.note)}</p>` : ''}
         </div></div>`).join('')}
-        ${[...new Set(regs.map(({ x }) => x.pref))].map(id => `<p class="xs-rule">${esc(prefById(id).rule)}</p>`).join('')}
+        ${[...new Set(regs.filter(({ x }) => !x.custom).map(({ x }) => x.pref))].map(id => `<p class="xs-rule">${esc(prefById(id).rule)}</p>`).join('')}${regs.some(({ x }) => x.custom) ? '<p class="xs-rule">自分で登録した高校は、入力した偏差値・入試の教科で計算しています。くわしい入試のしくみは、学校の募集要項で確認してください。</p>' : ''}
       </section>` : '';
     const xCard = ex => {
         const rs = res.filter(r => r.id === ex.id); const ok = rs.filter(r => r.reason !== 'left');
@@ -2136,7 +2265,7 @@
     if (!p.init) {
       p.init = 1; xsF.q = '';
       const base = curS || mySchools().find(Boolean);
-      xsF.pref = prefById(base ? base.pref : '').id;
+      xsF.pref = base && base.custom ? 'custom' : prefById(base ? base.pref : '').id;
       xsF.kind = curS && curS.k === 'pri' ? 'pri' : 'pub';
     }
     const kindOf = s => (s.k === 'pri' ? 'pri' : 'pub');
@@ -2162,18 +2291,26 @@
       const chips = bands.length > 2 ? `<div class="xs-chips" role="group" aria-label="偏差値の帯へジャンプ">${bands.map(g => `<button class="xs-chip" data-act="xsJump" data-b="${g.i}">${g.b}<small>${g.l.length}</small></button>`).join('')}</div>` : '';
       return chips + bands.map(g => `<section class="card tight xs-band" id="xsb-${g.i}"><h3><small>偏差値</small>${g.b}<span class="xs-bn">${g.l.length}件</span></h3>${g.l.map(row).join('')}</section>`).join('');
     };
-    const pf = prefById(xsF.pref);
+    const isCu = xsF.pref === 'custom';
+    const pf = prefById(isCu ? '' : xsF.pref);
+    // 自分で登録した高校の一覧
+    const cuHtml = () => {
+      const l = customList();
+      return `<section class="card tight xs-band xs-cu">${l.length ? l.map(s => `<div class="xs-cur">${row(s)}<button class="icon-btn" data-act="cuEdit" data-id="${s.id}" aria-label="${esc(s.n)}を編集">${ICON.pen}</button></div>`).join('') : `<p class="sub" style="margin:6px 2px">まだありません。リストにない高校（近畿以外の高校など）を、自分で登録できます。</p>`}
+        ${l.length < CUSTOM_MAX ? `<button class="btn primary block" data-act="cuNew" style="margin-top:10px">${ICON.plus}高校を自分で登録する</button>` : `<p class="sub" style="margin:8px 2px 0">自分で登録できるのは${CUSTOM_MAX}校までです。使わない高校を編集から削除してね。</p>`}
+      </section>`;
+    };
     const body = `<section class="card xs-ph">
         <div class="xs-pt"><span class="xs-rk r${slot + 1}">${slot + 1}</span><div class="grow"><b>${RANK_TXT[slot]}校をえらぶ</b><small>${curS ? `いま：${esc(schLabel(curS))}` : 'まだ登録していません'}</small></div></div>
-        ${PREFS.length > 1 ? `<div class="seg xs-seg xs-pseg${PREFS.length > 4 ? ' many' : ''}">${PREFS.map(o => `<button class="${o.id === pf.id ? 'on' : ''}" data-act="xsPref" data-p="${o.id}" aria-pressed="${o.id === pf.id}" aria-label="${o.name}">${PREFS.length > 4 ? o.short : o.name}</button>`).join('')}</div>` : ''}
-        <div class="seg xs-seg">${['pub', 'pri'].map(k => `<button class="${xsF.kind === k ? 'on' : ''}" data-act="xsKind" data-k="${k}" aria-pressed="${xsF.kind === k}">${kindName(pf, k)}</button>`).join('')}</div>
+        <div class="seg xs-seg xs-pseg many">${PREFS.map(o => `<button class="${!isCu && o.id === pf.id ? 'on' : ''}" data-act="xsPref" data-p="${o.id}" aria-pressed="${!isCu && o.id === pf.id}" aria-label="${o.name}">${o.short}</button>`).join('')}<button class="${isCu ? 'on' : ''}" data-act="xsPref" data-p="custom" aria-pressed="${isCu}" aria-label="その他（リストにない高校を自分で登録）">その他</button></div>
+        ${isCu ? '<p class="xs-how">リストにない高校（近畿以外の高校など）は、高校名・偏差値・学科や特色・入試の教科を入れて、自分で登録できます。</p>' : `<div class="seg xs-seg">${['pub', 'pri'].map(k => `<button class="${xsF.kind === k ? 'on' : ''}" data-act="xsKind" data-k="${k}" aria-pressed="${xsF.kind === k}">${kindName(pf, k)}</button>`).join('')}</div>
         <input class="input xs-q" type="search" placeholder="高校名でさがす（例：${pf.short}）" value="${esc(xsF.q)}" data-in="xsQ" aria-label="高校名でさがす" enterkeyhint="search" autocomplete="off">
-        <p class="xs-how">見方：高校名（偏差値）・数字が大きいほど入試がむずかしい目安${pf.id !== 'nara' ? `<br>${pf.short}は、学科・コースごとにならんでいます` : ''}</p>
+        <p class="xs-how">見方：高校名（偏差値）・数字が大きいほど入試がむずかしい目安${pf.id !== 'nara' ? `<br>${pf.short}は、学科・コースごとにならんでいます` : ''}</p>`}
       </section>
-      <div class="xs-groups">${listHtml()}</div>
+      <div class="xs-groups">${isCu ? cuHtml() : listHtml()}</div>
       ${curS ? `<button class="btn ghost block xs-del" data-act="unpick">${ICON.trash}${RANK_TXT[slot]}の登録をやめる</button>` : ''}
-      <p class="sub xs-foot">※偏差値は目安です。年や調べ方によって変わります。私立はコースや入試の種類でもちがいます。<br>※${esc(pf.rule)}<br>※いまは${PREFS.map(o => o.name).join('・')}の高校から選べます。<br>※登録した志望校の情報は、この先作る【アプリ内でできるGo模試】に使用します。</p>`;
-    const reList = () => { const g = app.querySelector('.xs-groups'); if (g) g.innerHTML = listHtml(); };
+      <p class="sub xs-foot">※偏差値は目安です。年や調べ方によって変わります。私立はコースや入試の種類でもちがいます。${isCu ? '' : `<br>※${esc(pf.rule)}`}<br>※リストにあるのは${PREFS.map(o => o.name).join('・')}の高校です。ほかの高校は「その他」から自分で登録できます。<br>※登録した志望校の情報は、【Go模試】の志望校判定にも使います。</p>`;
+    const reList = () => { const g = app.querySelector('.xs-groups'); if (g) g.innerHTML = isCu ? cuHtml() : listHtml(); };
     return {
       html: layout({ title: '志望校をえらぶ', back: true, right: '', body }), docTitle: '志望校',
       h: {
@@ -2187,9 +2324,58 @@
           setSchool(slot, sc.id); if (slot === 0) xi = null;
           beep('done'); toast(`${RANK_TXT[slot]}に「${schLabel(sc)}」を登録しました`); back();
         },
-        unpick() { setSchool(slot, null); beep('tap'); toast(`${RANK_TXT[slot]}の登録をやめました`); back(); }
+        unpick() { setSchool(slot, null); beep('tap'); toast(`${RANK_TXT[slot]}の登録をやめました`); back(); },
+        cuNew() { customForm(null, slot); },
+        cuEdit(b) { const sc = schById(b.dataset.id); if (sc) customForm(sc, slot); }
       }
     };
+  }
+
+  // ---------- 志望校を自分で登録する（リストにない高校） ----------
+  const JP_PREFS = ['北海道', '青森県', '岩手県', '宮城県', '秋田県', '山形県', '福島県', '茨城県', '栃木県', '群馬県', '埼玉県', '千葉県', '東京都', '神奈川県', '新潟県', '富山県', '石川県', '福井県', '山梨県', '長野県', '岐阜県', '静岡県', '愛知県', '三重県', '滋賀県', '京都府', '大阪府', '兵庫県', '奈良県', '和歌山県', '鳥取県', '島根県', '岡山県', '広島県', '山口県', '徳島県', '香川県', '愛媛県', '高知県', '福岡県', '佐賀県', '長崎県', '熊本県', '大分県', '宮崎県', '鹿児島県', '沖縄県'];
+  function customForm(sc, slot) {
+    const v = sc || { n: '', d: '', area: '', k: 'pub', v: [55, 55], subj: 5, f: null };
+    const opt = (val, label, cur) => `<option value="${esc(val)}"${String(cur) === String(val) ? ' selected' : ''}>${esc(label)}</option>`;
+    const body = `<form class="cu-form" onsubmit="return false">
+      <label class="field"><span>高校名（必須）</span><input class="input" name="n" maxlength="30" value="${esc(v.n)}" placeholder="例：○○高校" autocomplete="off"></label>
+      <label class="field"><span>学科・コース</span><input class="input" name="d" maxlength="24" value="${esc(v.d)}" placeholder="例：普通科・理数科・特進コース" autocomplete="off"></label>
+      <div class="cu-2">
+        <label class="field"><span>都道府県</span><select class="input" name="area">${opt('', 'えらばない', v.area)}${JP_PREFS.map(p => opt(p, p, v.area)).join('')}</select></label>
+        <label class="field"><span>種類</span><select class="input" name="k">${[['pub', '公立'], ['pri', '私立'], ['nat', '国立'], ['kosen', '高専']].map(([k, l]) => opt(k, l, v.k)).join('')}</select></label>
+      </div>
+      <div class="cu-2">
+        <label class="field"><span>偏差値（必須）</span><input class="input" name="v" type="number" inputmode="decimal" min="25" max="80" step="1" value="${esc(v.v[1])}"></label>
+        <label class="field"><span>入試の教科</span><select class="input" name="subj">${[[5, '5教科'], [3, '3教科'], [4, '4教科'], [0, 'わからない']].map(([k, l]) => opt(k, l, v.subj || 0)).join('')}</select></label>
+      </div>
+      <label class="field"><span>学科の特色・主な学び</span><textarea class="input cu-t" name="t" maxlength="60" placeholder="例：理数教育に力を入れている・英語の授業が多い">${esc(v.f ? v.f.t : '')}</textarea></label>
+      <p class="sub" style="margin:-4px 2px 0">3教科＝国・数・英、4教科＝国・数・英・理、5教科＝国・数・英・理・社。偏差値は、塾や学校の資料などで調べた目安を入れてね。Go模試の判定は、この教科（わからないときは5教科）で計算するよ。</p>
+      <p class="err" role="alert"></p>
+    </form>`;
+    const buttons = [{ label: sc ? '保存' : '登録する', cls: 'primary', act: bg => {
+      const f = bg.querySelector('.cu-form'); const g = k => f.querySelector(`[name="${k}"]`).value.trim();
+      const err = m => { f.querySelector('.err').textContent = m; return true; };
+      const n = g('n').replace(/\s+/g, ' '); const dv = Math.round(parseFloat(g('v')) * 10) / 10;
+      if (!n) return err('高校名を入れてね');
+      if (!Number.isFinite(dv) || dv < 25 || dv > 80) return err('偏差値は 25〜80 の数字で入れてね');
+      const t = g('t'); const d = g('d');
+      const rec = { n, d, area: g('area'), k: g('k'), v: [dv, dv], subj: +g('subj') || 0, f: t ? { d: d || '学科・コース', t } : null, plus: '', memo: '', note: '', pref: 'custom', custom: true };
+      if (sc) Object.assign(sc, rec);
+      else { if (customList().length >= CUSTOM_MAX) return err(`自分で登録できるのは${CUSTOM_MAX}校までです`); customList().push(Object.assign({ id: 'cu-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }, rec)); }
+      if (sc) { if (schIds()[0] === sc.id) S.exam.goal = dv; } // 第1志望なら目標の偏差値も更新
+      else setSchool(slot, customList()[customList().length - 1].id);
+      save(); beep('done');
+      toast(sc ? `「${n}」を保存しました` : `${RANK_TXT[slot]}に「${n}（${dv}）」を登録しました`);
+      if (sc) render(); else back();
+    } }];
+    if (sc) buttons.push({ label: '削除', cls: 'danger', act: () => {
+      modal({ title: '削除しますか？', body: `<p class="sub" style="margin-top:0">「${esc(sc.n)}」を自分で登録した高校から削除します。志望校に登録していたときは、その登録もなくなります。</p>`, buttons: [{ label: '削除する', cls: 'danger', act: () => {
+        S.exam.custom = customList().filter(x => x.id !== sc.id);
+        S.exam.schools = (Array.isArray(S.exam.schools) ? S.exam.schools : [null, null, null]).map(x => (x === sc.id ? null : x));
+        save(); toast('削除しました'); render();
+      } }, { label: 'やめる' }] });
+    } });
+    buttons.push({ label: 'やめる' });
+    modal({ title: sc ? '自分で登録した高校を編集' : '高校を自分で登録', body, buttons, focus: false });
   }
 
   // ---------- テストを受ける前に（警告） ----------
@@ -2763,7 +2949,7 @@
     const jl = (JUKU.find(g => g[0] === p.juku) || [0, '—'])[1];
     const body = `
       <section class="card">
-        <div class="row">${avatarHtml({ size: 56 })}<div class="grow"><b style="font-size:17px">${esc(p.name || '')}</b><div class="sub">中学${p.grade || '—'}年生・${gl}・${jl}</div></div><button class="btn sm" data-act="prof">${ICON.user}編集</button></div>
+        <div class="row">${avatarHtml({ size: 56 })}<div class="grow"><b style="font-size:17px">${esc(p.name || '')}</b><div class="sub">${gradeName(p.grade)}・${gl}・${jl}</div></div><button class="btn sm" data-act="prof">${ICON.user}編集</button></div>
         <button class="list-btn prof-link" data-act="nav" data-to="profile"><span class="grow"><b>プロフィール</b><span class="sub">Lv.${myLv()}・アイコン・ひとこと・エンブレム</span></span>${ICON.chev}</button>
       </section>
       <div class="sec-title">アカウント</div>
@@ -2869,7 +3055,7 @@
     modal({
       title: 'プロフィール',
       body: `<label class="field"><span>ニックネーム（本名は入れないでね）</span><input class="input" name="nm" maxlength="12" value="${esc(p.name)}"></label>
-        <div class="field"><span>学年</span>${opt('grade', [[1, '1年生'], [2, '2年生'], [3, '3年生']])}</div>
+        <div class="field"><span>学年</span>${opt('grade', [[7, '小学生'], [1, '中1'], [2, '中2'], [3, '中3']])}</div>
         <div class="field"><span>性別</span>${opt('gender', GENDERS)}</div>
         <div class="field"><span>塾・家庭教師</span>${opt('juku', JUKU)}</div>
         <p class="err" style="color:var(--ng);font-weight:700;margin:0" role="alert"></p>`,
@@ -2893,7 +3079,7 @@
       <div class="ti-main">
         <img class="ti-logo" src="img/icon-192.png" alt="" width="104" height="104">
         <h1 class="ti-name">Study Go</h1>
-        <p class="ti-tag">中学生のための勉強アプリ</p>
+        <p class="ti-tag">目標に向かうすべての学生のための勉強アプリ</p>
         <div class="ti-fuwa"><img src="${faceSrc(me ? 'grin' : 'smile')}" alt="ふわりん" width="132" height="132"><div class="bubble">${fmt(say(me ? `${who}、おかえり…今日もいっしょにがんばろう…` : 'いっしょに勉強しよう…'))}</div></div>
       </div>
       <div class="ti-acts">
@@ -2999,8 +3185,8 @@
     };
   }
   const TERMS = [
-    ['第1条（このアプリについて）', 'Study Go（以下「本アプリ」）は、中学生が教科の学習や勉強時間の記録をするためのアプリです。本アプリを使う人（以下「利用者」）は、この利用規約に同意したうえで本アプリを使ってください。'],
-    ['第2条（利用のしかた）', '利用者が中学生など未成年のときは、保護者の方といっしょにこの規約を読み、同意を得てから使ってください。本アプリは無料で使えます。'],
+    ['第1条（このアプリについて）', 'Study Go（以下「本アプリ」）は、小学生・中学生などの学生が教科の学習や勉強時間の記録をするためのアプリです。本アプリを使う人（以下「利用者」）は、この利用規約に同意したうえで本アプリを使ってください。'],
+    ['第2条（利用のしかた）', '利用者が小学生・中学生など未成年のときは、保護者の方といっしょにこの規約を読み、同意を得てから使ってください。本アプリは無料で使えます。'],
     ['第3条（アカウントとパスワード）', 'アカウントは、この端末（ブラウザ）の中で利用者を区別するためのものです。パスワードはもとにもどせない形で保存するため、忘れても取り出すことはできません。パスワードは自分で大切に管理し、ほかの人に教えないでください。このパスワードは、家族など同じ端末を使う人どうしで記録を分けるためのかんたんなしくみで、強い安全性を約束するものではありません。\nアカウントを作らずに「ゲスト」として使うこともできます。ゲストにはパスワードがないため、同じ端末を使う人ならだれでもゲストの記録を見たり変えたりできます。記録を守りたいときは、設定画面からアカウントを作って、ゲストの記録を引きついでください。'],
     ['第4条（データの保存）', '勉強の記録・タイマー・スケジュールなどのデータは、利用者の端末（ブラウザ）の中に保存されます。本アプリを Claude のアーティファクトとして開いたときは、ログインしている Claude のアカウント専用のクラウドにも保存されます。ブラウザのデータを消したり、端末をかえたりすると記録が消えることがあるので、設定画面からときどきバックアップを書き出してください。'],
     ['第5条（個人情報）', 'アカウント名やニックネームには、本名・住所・学校名・電話番号など、個人がわかる情報を入れないでください。本アプリは、利用者の個人情報を集めたり、広告に使ったりしません。'],
