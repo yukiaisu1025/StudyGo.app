@@ -1804,11 +1804,12 @@
   const XCATS = [{ id: 'mock', t: '私立・公立 入試対策' }, { id: 'pub', t: '公立高校入試問題' }];
   const latestOf = id => { const rs = S.exam.res.filter(r => r.id === id && r.reason !== 'left'); return rs.length ? rs[rs.length - 1] : null; };
 
-  // ---------- 志望校（第1〜第3志望・奈良県・大阪府・京都府・三重県。この先作るGo模試でも使う） ----------
+  // ---------- 志望校（第1〜第3志望・近畿の府県。この先作るGo模試でも使う） ----------
   // 府県ごとのデータは js/data/schools-*.js（SG.SCHOOL_PREFS に入る）
   const PREFS = SG.SCHOOL_PREFS || [];
   const prefById = id => PREFS.find(p => p.id === id) || PREFS[0] || null;
-  const PREF_TXT = PREFS.map(p => p.short).join('・');
+  // 府県が多いときは「近畿の6府県」のようにまとめて書く
+  const PREF_TXT = PREFS.length <= 3 ? PREFS.map(p => p.short).join('・') : `近畿の${PREFS.length}府県`;
   let schAll = null, schMap = null;
   const SCH_LIST = () => schAll || (schAll = PREFS.flatMap(p => p.list));
   const schById = id => { if (!schMap) { schMap = new Map(); SCH_LIST().forEach(s => schMap.set(s.id, s)); } return (id && schMap.get(id)) || null; };
@@ -2033,7 +2034,7 @@
         <p class="xg-foot">平均55点 ＝ 偏差値50・偏差値1 ＝ 1.5点で計算（偏差値に幅があるときは高いほう）</p>`;
     const recHtml = rec ? `<div class="xs-rec"><span class="xs-rec-ic">${ICON.spark}</span><div class="grow"><small>志望校に${rec.k}が${rec.n}校</small><b>【${CAT_T[rec.cat]}】がおすすめ！</b></div><button class="btn sm primary" data-act="toCat" data-c="${rec.cat}">見る</button></div>` : '';
     const goalCard = `<section class="card xsch">
-        <div class="xs-head"><span class="xg-ic">${ICON.school}</span><div class="grow"><b>志望校</b><small>第1〜第3志望まで登録できます</small></div><span class="tag ac">${PREF_TXT}</span></div>
+        <div class="xs-head"><span class="xg-ic">${ICON.school}</span><div class="grow"><b>志望校</b><small>第1〜第3志望まで登録できます</small></div><span class="tag ac">${schs.some(Boolean) ? [...new Set(schs.filter(Boolean).map(x => x.pref))].map(id => prefById(id).short).join('・') : PREF_TXT}</span></div>
         <div class="xs-slots">${schs.map(slotHtml).join('')}</div>
         ${mapHtml}
         ${goalHtml}
@@ -2125,7 +2126,7 @@
     const pf = prefById(xsF.pref);
     const body = `<section class="card xs-ph">
         <div class="xs-pt"><span class="xs-rk r${slot + 1}">${slot + 1}</span><div class="grow"><b>${RANK_TXT[slot]}校をえらぶ</b><small>${curS ? `いま：${esc(schLabel(curS))}` : 'まだ登録していません'}</small></div></div>
-        ${PREFS.length > 1 ? `<div class="seg xs-seg xs-pseg">${PREFS.map(o => `<button class="${o.id === pf.id ? 'on' : ''}" data-act="xsPref" data-p="${o.id}" aria-pressed="${o.id === pf.id}">${o.name}</button>`).join('')}</div>` : ''}
+        ${PREFS.length > 1 ? `<div class="seg xs-seg xs-pseg${PREFS.length > 4 ? ' many' : ''}">${PREFS.map(o => `<button class="${o.id === pf.id ? 'on' : ''}" data-act="xsPref" data-p="${o.id}" aria-pressed="${o.id === pf.id}">${o.name}</button>`).join('')}</div>` : ''}
         <div class="seg xs-seg">${['pub', 'pri'].map(k => `<button class="${xsF.kind === k ? 'on' : ''}" data-act="xsKind" data-k="${k}" aria-pressed="${xsF.kind === k}">${kindName(pf, k)}</button>`).join('')}</div>
         <input class="input xs-q" type="search" placeholder="高校名でさがす（例：${pf.short}）" value="${esc(xsF.q)}" data-in="xsQ" aria-label="高校名でさがす" enterkeyhint="search" autocomplete="off">
         <p class="xs-how">見方：高校名（偏差値）・数字が大きいほど入試がむずかしい目安${pf.id !== 'nara' ? `<br>${pf.short}は、学科・コースごとにならんでいます` : ''}</p>
