@@ -1804,7 +1804,7 @@
   const XCATS = [{ id: 'mock', t: '私立・公立 入試対策' }, { id: 'pub', t: '公立高校入試問題' }];
   const latestOf = id => { const rs = S.exam.res.filter(r => r.id === id && r.reason !== 'left'); return rs.length ? rs[rs.length - 1] : null; };
 
-  // ---------- 志望校（第1〜第3志望・奈良県・大阪府・京都府。この先作るGo模試でも使う） ----------
+  // ---------- 志望校（第1〜第3志望・奈良県・大阪府・京都府・三重県。この先作るGo模試でも使う） ----------
   // 府県ごとのデータは js/data/schools-*.js（SG.SCHOOL_PREFS に入る）
   const PREFS = SG.SCHOOL_PREFS || [];
   const prefById = id => PREFS.find(p => p.id === id) || PREFS[0] || null;
