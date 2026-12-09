@@ -1115,3 +1115,126 @@ main.xmain.kb-on.ka { padding-bottom: calc(350px + env(safe-area-inset-bottom));
 .sc-st b { display: block; font-size: 13px; font-weight: 900; color: var(--ac2); }
 .sc-st .xfig { margin: 2px auto 0; max-width: 64px; }
 .sotb.cu td:last-child { text-align: center; }
+
+/* ===== 志望校（入試タブ・v1.2.0） ===== */
+.xs-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.xs-head b { display: block; font-size: 17px; font-weight: 900; }
+.xs-head small { display: block; color: var(--tx2); font-size: 12px; font-weight: 700; }
+.xs-rk { width: 30px; height: 30px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 900; font-size: 14px; font-variant-numeric: tabular-nums; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .16); }
+.xs-rk.r1, .xs-pin.r1 { background: linear-gradient(160deg, #ffe07a, #f2b01e); color: #3a2700; }
+.xs-rk.r2, .xs-pin.r2 { background: linear-gradient(160deg, #e6ecf3, #a9b5c4); color: #1c2633; }
+.xs-rk.r3, .xs-pin.r3 { background: linear-gradient(160deg, #f4bf93, #c9773d); color: #2c1405; }
+.xs-slots { display: grid; gap: 8px; }
+.xs-slot { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg3); color: var(--tx); min-height: 64px; font: inherit; }
+.xs-slot:active { transform: scale(.99); }
+.xs-slot.empty { border-style: dashed; background: transparent; }
+.xs-slot.empty .xs-rk { opacity: .5; }
+.xs-sm { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.xs-rt { font-size: 11px; font-weight: 800; color: var(--tx3); }
+.xs-sm > b { font-size: 15px; font-weight: 900; line-height: 1.3; display: flex; align-items: center; gap: 4px; }
+.xs-slot.empty .xs-sm > b { color: var(--ac2); font-size: 14px; }
+.xs-sm > b svg { width: 16px; height: 16px; }
+.xs-tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 3px; }
+.xs-d { font-size: 12px; color: var(--tx2); font-weight: 800; margin-right: 2px; }
+.xs-dv { flex: none; text-align: center; min-width: 54px; color: var(--tx3); }
+.xs-dv b { display: block; font-size: 22px; font-weight: 900; color: var(--tx); font-variant-numeric: tabular-nums; line-height: 1.1; white-space: nowrap; }
+.xs-dv small { font-size: 10px; font-weight: 800; }
+.xs-dv svg { width: 18px; height: 18px; }
+.tag.xs-k.pub { background: var(--ok-soft); color: var(--ok); }
+.tag.xs-k.kosen { background: var(--ac-soft); color: var(--ac2); }
+.tag.xs-k.pri { background: rgba(232, 77, 140, .15); color: #e0558f; }
+.tag.xs-t3 { background: rgba(245, 180, 64, .16); color: var(--warn); }
+.tag.xs-t5 { background: var(--bg4); color: var(--tx2); }
+.tag.xs-f { background: linear-gradient(90deg, #8a5cf6, #3d7bff); color: #fff; }
+.tag.xs-recx { margin-left: auto; background: linear-gradient(90deg, #ff7a45, #ff4f8b); color: #fff; }
+/* 偏差値マップ */
+.xs-map { margin: 14px 4px 2px; padding-top: calc(var(--rows, 1) * 24px + 6px); }
+.xs-mt { position: relative; height: 8px; border-radius: 99px; background: linear-gradient(90deg, var(--bg4), var(--ac-soft)); }
+.xs-rg { position: absolute; top: 0; height: 8px; border-radius: 99px; opacity: .9; }
+.xs-rg.r1 { background: #f2b01e; } .xs-rg.r2 { background: #a9b5c4; } .xs-rg.r3 { background: #c9773d; }
+.xs-pin { position: absolute; bottom: calc(100% + 5px + var(--r, 0) * 24px); transform: translateX(-50%); width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-style: normal; box-shadow: 0 0 0 2px var(--bg2); z-index: 1; }
+.xs-pin b { font-size: 12px; font-weight: 900; }
+.xs-pin::after { content: ''; position: absolute; left: calc(50% - 1px); top: calc(100% + 2px); width: 2px; height: calc(3px + var(--r, 0) * 24px); background: var(--tx3); border-radius: 1px; }
+.xs-ms { position: relative; height: 16px; margin-top: 5px; }
+.xs-ms span { position: absolute; transform: translateX(-50%); font-size: 10px; color: var(--tx3); font-weight: 800; font-variant-numeric: tabular-nums; }
+.xs-yr { position: relative; height: 26px; }
+.xs-ya { position: absolute; top: -20px; transform: translateX(-50%); width: 0; height: 0; border: 6px solid transparent; border-top: 0; border-bottom-color: var(--ac); }
+.xs-yl { position: absolute; top: 2px; transform: translateX(-50%); background: var(--ac); color: var(--ac-ink); font-size: 11px; font-weight: 900; padding: 2px 9px; border-radius: 99px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* 目標・おすすめ */
+.xs-goal { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.xs-goal > div { background: var(--bg3); border-radius: 12px; padding: 8px 12px; position: relative; min-width: 0; }
+.xs-goal small { display: block; font-size: 11px; font-weight: 800; color: var(--tx2); white-space: nowrap; }
+.xs-goal b { font-size: 26px; font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1.25; }
+.xs-goal > div:last-child > b { color: var(--ac2); }
+.xs-goal b small { display: inline; font-size: 13px; margin-left: 2px; color: inherit; }
+.xs-goal em { position: absolute; right: 8px; bottom: 10px; font-style: normal; font-size: 10px; font-weight: 900; padding: 1px 6px; border-radius: 99px; background: linear-gradient(160deg, #ffe07a, #f2b01e); color: #3a2700; }
+.xs-rec { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 12px; border-radius: 14px; background: linear-gradient(120deg, var(--ac-soft), transparent 80%); border: 1px solid var(--ac); }
+.xs-rec-ic { width: 34px; height: 34px; border-radius: 11px; flex: none; display: grid; place-items: center; background: var(--ac); color: var(--ac-ink); }
+.xs-rec-ic svg { width: 18px; height: 18px; }
+.xs-rec .grow { min-width: 0; }
+.xs-rec small { display: block; font-size: 11px; color: var(--tx2); font-weight: 800; }
+.xs-rec b { font-size: 13.5px; font-weight: 900; line-height: 1.4; display: block; }
+.xs-rec .btn { flex: none; }
+.xs-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.xs-btns .btn { font-size: 12px; padding: 6px 8px; gap: 4px; }
+.xs-btns .btn svg { width: 15px; height: 15px; }
+.xs-note { margin: 10px 2px 0; font-size: 11px; color: var(--tx3); font-weight: 700; line-height: 1.6; }
+.xcat-t { scroll-margin-top: 72px; }
+/* 志望校の学科と入試の教科 */
+.xs-ir { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.xs-ir .xs-rk { width: 26px; height: 26px; font-size: 12px; margin-top: 1px; }
+.xs-im { flex: 1; min-width: 0; }
+.xs-im > b { font-size: 14px; }
+.xs-fe { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--tx2); }
+.xs-fe .tag { flex: none; margin-top: 2px; }
+.xs-fe b { color: var(--tx); }
+.xs-sj { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0 0; font-size: 12.5px; font-weight: 700; line-height: 1.55; }
+.xs-sj svg { width: 14px; height: 14px; flex: none; margin-top: 3px; color: var(--ac2); }
+.xs-nt { margin: 6px 0 0; font-size: 12px; color: var(--warn); font-weight: 700; line-height: 1.55; }
+.xs-rule { margin: 10px 0 2px; font-size: 11.5px; color: var(--tx3); font-weight: 700; line-height: 1.6; }
+/* 分析：志望校との差 */
+.xa-sch { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.xa-sh { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 0 4px; font-size: 13px; font-weight: 900; }
+.xa-sh svg { width: 16px; height: 16px; color: var(--ac2); }
+.xa-sh small { color: var(--tx3); font-weight: 700; font-size: 11px; }
+.xa-sr { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.xa-sr .xs-rk { width: 24px; height: 24px; font-size: 12px; }
+.xa-sn { flex: 1; min-width: 0; }
+.xa-sn b { display: block; font-size: 13px; }
+.xa-sn small { color: var(--tx3); font-size: 11px; font-weight: 700; }
+/* 志望校をえらぶ */
+.xs-pt { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.xs-pt .grow { min-width: 0; }
+.xs-pt b { display: block; font-size: 16px; font-weight: 900; }
+.xs-pt small { display: block; font-size: 12px; color: var(--tx2); font-weight: 700; }
+.xs-seg { margin-bottom: 10px; }
+.xs-q { min-height: 44px; }
+.xs-how { margin: 8px 2px 0; font-size: 11.5px; color: var(--tx3); font-weight: 700; }
+.xs-band { padding-top: 10px; padding-bottom: 4px; }
+.xs-band h3 { margin: 0 0 2px; font-size: 14px; font-weight: 900; display: flex; align-items: baseline; gap: 6px; color: var(--ac2); }
+.xs-band h3 small { font-size: 11px; color: var(--tx3); }
+.xs-row { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px 6px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--tx); min-height: 54px; font: inherit; }
+.xs-row:last-child { border-bottom: 0; }
+.xs-row.on { background: var(--ac-soft); border-radius: 10px; }
+.xs-row.taken { opacity: .5; }
+.xs-rn { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.xs-rn b { font-size: 14.5px; font-weight: 800; }
+.xs-rn small { font-size: 12px; color: var(--tx2); font-weight: 700; }
+.xs-rv { flex: none; font-size: 20px; font-weight: 900; font-variant-numeric: tabular-nums; min-width: 56px; text-align: right; white-space: nowrap; }
+.xs-del { margin-top: 4px; color: var(--ng); }
+.xs-foot { font-size: 11.5px; line-height: 1.7; margin: 12px 4px 0; }
+/* ショート：第1志望 */
+.xi-sch { display: flex; align-items: center; gap: 6px; justify-content: center; flex-wrap: wrap; margin: 12px 0 0; font-size: 13px; color: var(--tx2); font-weight: 700; text-align: center; }
+.xi-sch svg { width: 16px; height: 16px; color: #f2b01e; }
+.xi-sch b { color: var(--tx); }
+.xi-schbtn { display: flex; width: max-content; max-width: 100%; margin: 10px auto 0; gap: 6px; }
+.xi-schbtn svg { width: 16px; height: 16px; }
+.xs-rn .xs-rnote { margin-top: 3px; font-size: 11px; line-height: 1.5; color: var(--warn); }
+.xs-dv.rg b { font-size: 17px; }
+@media (max-height: 760px) {
+  .xi .xi-in .sh-ic { width: 60px; height: 60px; border-radius: 19px; }
+  .xi .xi-in .sh-ic .ic { width: 32px; height: 32px; }
+  .xi .xi-in .xi-num b { font-size: 64px; }
+  .xi .xi-in .sh-fuwa.sm { margin-top: 10px; }
+  .xi .xi-in .sh-fuwa.sm img { width: 76px; height: 76px; }
+}
