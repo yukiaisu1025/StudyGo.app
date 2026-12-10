@@ -1,4 +1,2 @@
 node_modules/
 www/
-# テスト用の署名の鍵（GitHub には入れない）
-android/app/debug.keystore

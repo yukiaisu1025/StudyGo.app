@@ -23,8 +23,8 @@ android {
         }
     }
     signingConfigs {
-        // テスト用の署名。app/debug.keystore があればそれを使う（同じ鍵なら、新しい APK をそのまま上書きで入れられて
-        // アプリのデータが消えない）。ないときは Android 標準のテスト用の鍵になる。Google Play に出すときは本番の鍵を使うこと。
+        // テスト用の署名。リポジトリに入れた app/debug.keystore を使うので、いつ・どこでビルドしても同じ鍵になり、
+        // 新しい APK をそのまま上書きで入れられる（アプリのデータが消えない）。Google Play に出すときは本番の鍵を使うこと。
         debug {
             if (file('debug.keystore').exists()) {
                 storeFile file('debug.keystore')

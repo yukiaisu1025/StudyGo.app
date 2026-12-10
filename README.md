@@ -44,7 +44,7 @@
 - ビルドに必要なもの：Node.js 24 以上、JDK 21、Android SDK（`platforms;android-37.0`・`build-tools;37.0.0`・`platform-tools`）。SDK の場所は `ANDROID_HOME` か `native/android/local.properties`（`sdk.dir=...`）で指定する。
 - つくり方：`cd native && npm ci && npm run apk` → `native/android/app/build/outputs/apk/debug/app-debug.apk`。`npm run apk` は、アプリの画面（`index.html`・`css`・`js`・`img`）を `native/www` にコピーしてから Android の中に入れ、ビルドします。
 - アプリ ID は `app.studygo`、バージョンは 1.0.0。
-- 署名：`native/android/app/debug.keystore` があればそれで署名します（同じ鍵なら、新しい APK を上書きで入れてもデータが消えない）。この鍵は GitHub には入れていません。Google Play に出すときは、別に本番の鍵をつくって AAB でビルドします。
+- 署名：`native/android/app/debug.keystore` があればそれで署名します（同じ鍵なら、新しい APK を上書きで入れてもデータが消えない）。この鍵はテスト用で、パスワードもふつうのテスト用の鍵と同じ（android）なので、リポジトリに入れています（ほかの人も同じ鍵で署名できるので、知らない人からもらった APK は入れないこと）。Google Play に出すときは、別に本番の鍵をつくって AAB でビルドします。
 - アプリだけのちがい：スマホの「戻る」ボタンで、まどを閉じる・前の画面にもどる（ホームでは、アプリを閉じずに裏へ回す。テスト中はもどれない）。バックアップの「ファイルに保存」は、保存する場所をえらぶ画面が開く。テストの前の充電の確認は、アプリが直接読みとる。テーマの色に合わせて、上と下のバーの文字の色が変わる。アプリを裏へ回したことを、テスト中の判定とタイマーの自動一時停止に使う。Claude のクラウド保存と `sw.js` は使わない（記録はスマホの中に保存）。
 - アプリ専用の機能は `native/android/app/src/main/java/app/studygo/StudyGoPlugin.java`。画面からは `Capacitor.nativePromise('StudyGo', ...)` で呼びます（`js/app.js` の `NATIVE`）。
 
