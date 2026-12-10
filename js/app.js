@@ -551,12 +551,165 @@
     } catch (e) { /* audio unavailable */ }
   }
 
+  // ================= motion（iPhone のアプリのような、やわらかい動き） =================
+  const RM = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); // 「視差効果を減らす」設定のときは動かさない
+  const EASE = 'cubic-bezier(.32, .72, 0, 1)'; // 画面の切りかえ・シート（iOS とおなじ曲線）
+  const EASE_OUT = 'cubic-bezier(.22, 1, .36, 1)'; // すっと出て、ゆっくり止まる
+  const SPRING = 'cubic-bezier(.34, 1.4, .64, 1)'; // 少しだけはずむ
+  function anim(el, kf, dur, ease, opt) {
+    if (RM || !el || typeof el.animate !== 'function') return null;
+    try { return el.animate(kf, Object.assign({ duration: dur, easing: ease || EASE, fill: 'backwards' }, opt || {})); } catch (e) { return null; }
+  }
+  const MO_DUR = { push: 480, pop: 480, tab: 560, fade: 600, q: 520 };
+  let navHint = null; // go()／back() からのヒント：'push' | 'pop' | 'tab' | 'fade'
+  let mo = null; // いま動いている画面の切りかえ
+  let lastScr = null, lastQi = null, lastQd = false;
+  const mainEl = () => app.querySelector(':scope > main');
+  // 前の画面のコピー（押し出される・上に乗って消えていく画面）
+  function moGhost(kind) {
+    const m = mainEl(); if (!m || RM) return null;
+    const ar = app.getBoundingClientRect(), mr = m.getBoundingClientRect();
+    const wrap = document.createElement('div'); wrap.className = 'mo-ghost ' + kind; wrap.setAttribute('aria-hidden', 'true');
+    wrap.style.left = ar.left + 'px'; wrap.style.width = ar.width + 'px';
+    const g = m.cloneNode(true);
+    g.querySelectorAll('[id]').forEach(e => e.removeAttribute('id'));
+    g.querySelectorAll('.xfoot, .xkb').forEach(e => e.remove());
+    g.style.top = mr.top + 'px'; g.style.minHeight = Math.max(0, window.innerHeight - mr.top) + 'px';
+    wrap.appendChild(g);
+    if (kind === 'push') { const d = document.createElement('i'); d.className = 'mo-dim'; wrap.appendChild(d); }
+    return wrap;
+  }
+  function moEnd() {
+    if (!mo) return;
+    clearTimeout(mo.timer);
+    [mo.ghost, mo.bar].forEach(e => { if (e) e.remove(); });
+    const m = mainEl(); if (m) { m.classList.remove('mo-top'); m.querySelectorAll(':scope > .mo-dim').forEach(e => e.remove()); }
+    const nav = app.querySelector('.nav'); if (nav) nav.classList.remove('mo-ind');
+    mo = null;
+  }
+  // いまの画面に動きをつける（とちゅうで画面が書きかわったら、つづきの時間から動かす）
+  function moApply(t) {
+    const k = mo.kind, D = MO_DUR[k];
+    const m = mainEl(), h1 = app.querySelector('.topbar h1');
+    const run = (el, kf, dur, ease, opt) => { const a = anim(el, kf, dur, ease, opt); if (a && t) a.currentTime = t; return a; };
+    if (mo.bar) { const nav = app.querySelector('.nav'); if (nav) nav.classList.add('mo-ind'); }
+    if (k === 'push' || k === 'pop') {
+      if (!m) return;
+      m.classList.add('mo-top');
+      if (k === 'push') {
+        run(m, [{ transform: 'translateX(100%)' }, { transform: 'translateX(0)' }], D, EASE);
+        if (mo.ghost && !t) { run(mo.ghost.firstChild, [{ transform: 'translateX(0)' }, { transform: 'translateX(-30%)' }], D, EASE, { fill: 'forwards' }); run(mo.ghost.lastChild, [{ opacity: 0 }, { opacity: 1 }], D, EASE, { fill: 'forwards' }); }
+      } else {
+        run(m, [{ transform: 'translateX(-30%)' }, { transform: 'translateX(0)' }], D, EASE);
+        const dim = document.createElement('i'); dim.className = 'mo-dim'; m.appendChild(dim);
+        run(dim, [{ opacity: 1 }, { opacity: 0 }], D, EASE, { fill: 'forwards' });
+        if (mo.ghost && !t) run(mo.ghost.firstChild, [{ transform: 'translateX(0)' }, { transform: 'translateX(100%)' }], D, EASE, { fill: 'forwards' });
+      }
+      run(h1, [{ opacity: 0, transform: `translateX(${k === 'push' ? 40 : -40}px)` }, { opacity: 1, transform: 'none' }], D * 0.9, EASE);
+    } else if (k === 'q') {
+      let el = m && m.querySelector('.qcard'), i = 0;
+      while (el && i < 6) { run(el, [{ opacity: 0, transform: 'translateX(32px)' }, { opacity: 1, transform: 'none' }], 460, EASE, { delay: i * 35 }); el = el.nextElementSibling; i++; }
+    } else {
+      if (!m) { run(app.firstElementChild, [{ opacity: 0, transform: 'scale(.985)' }, { opacity: 1, transform: 'none' }], 420, EASE_OUT); return; }
+      [...m.children].forEach((c, i) => {
+        const fixed = c.matches('.xfoot, .xkb') || c.querySelector('.xfoot, .xkb');
+        if (i < 8 && !fixed) run(c, [{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], 480, EASE_OUT, { delay: i * 30 });
+        else run(c, [{ opacity: 0 }, { opacity: 1 }], 320, EASE_OUT);
+      });
+      run(h1, [{ opacity: 0 }, { opacity: 1 }], 300, EASE_OUT);
+    }
+  }
+  function moStart(kind, ghost, navOld) {
+    moEnd();
+    if (RM) { if (ghost) ghost.remove(); return; }
+    // 入れかわる画面に main がない・下に固定のボタンがある画面は、すべらせずにふわっと出す
+    if (kind === 'push' || kind === 'pop') { const m = mainEl(); if (!m || m.classList.contains('xmain') || m.querySelector('.xfoot, .xkb')) { if (ghost) ghost.remove(); ghost = null; kind = 'fade'; } }
+    mo = { kind, t0: performance.now(), ghost, bar: null };
+    if (ghost) document.body.appendChild(ghost);
+    // 下のタブの青い線を、前のタブから新しいタブへすべらせる
+    const nb = app.querySelector('.nav button.on');
+    if (navOld && nb) {
+      const r = nb.getBoundingClientRect();
+      if (Math.abs(r.left - navOld.left) > 2) {
+        const bar = document.createElement('i'); bar.className = 'mo-navbar';
+        bar.style.left = (navOld.left + navOld.width / 2 - 14) + 'px'; bar.style.top = r.top + 'px';
+        document.body.appendChild(bar); mo.bar = bar;
+        anim(bar, [{ transform: 'translateX(0)' }, { transform: `translateX(${r.left + r.width / 2 - navOld.left - navOld.width / 2}px)` }], 460, SPRING, { fill: 'forwards' });
+        anim(nb.querySelector('svg'), [{ transform: 'scale(.82)' }, { transform: 'scale(1.1)', offset: 0.55 }, { transform: 'none' }], 460, EASE_OUT);
+      }
+    }
+    moApply(0);
+    mo.timer = setTimeout(moEnd, MO_DUR[kind] + (kind === 'tab' || kind === 'fade' ? 260 : 40));
+  }
+  // 同じ画面の中で、えらんだもの（教科・学年など）の背景をすべらせる
+  function flipCapture() {
+    return [...app.querySelectorAll('.seg, .chips')].map(c => { const on = c.querySelector(':scope > .on'); return { cls: c.className, idx: on ? [...c.children].indexOf(on) : -1, r: on ? on.getBoundingClientRect() : null }; });
+  }
+  function flipPlay(prev) {
+    if (RM || !prev) return;
+    const now = [...app.querySelectorAll('.seg, .chips')];
+    if (now.length !== prev.length) return;
+    now.forEach((c, i) => {
+      const p = prev[i]; if (!p.r || p.cls !== c.className) return;
+      const on = c.querySelector(':scope > .on'); if (!on) return;
+      const idx = [...c.children].indexOf(on); if (idx === p.idx) return;
+      const r = on.getBoundingClientRect(), cr = c.getBoundingClientRect(), cs = getComputedStyle(on);
+      const off = [...c.children].find(x => x !== on && x.tagName === on.tagName);
+      const offColor = off ? getComputedStyle(off).color : cs.color;
+      const pill = document.createElement('i'); pill.className = 'mo-pill';
+      pill.style.cssText = `left:${r.left - cr.left + c.scrollLeft - c.clientLeft}px;top:${r.top - cr.top + c.scrollTop - c.clientTop}px;width:${r.width}px;height:${r.height}px;background:${cs.backgroundColor};border-radius:${cs.borderRadius};box-shadow:${cs.boxShadow};border:${cs.borderTopWidth} solid ${cs.borderTopColor}`;
+      c.appendChild(pill); on.classList.add('mo-hold');
+      const a = anim(pill, [{ transform: `translate(${p.r.left - r.left}px, ${p.r.top - r.top}px)`, width: p.r.width + 'px' }, { transform: 'none', width: r.width + 'px' }], 460, EASE, { fill: 'forwards' });
+      anim(on, [{ color: offColor }, { color: cs.color }], 300, EASE_OUT);
+      const was = c.children[p.idx]; if (was && was !== on && was !== pill) anim(was, [{ color: cs.color }, { color: getComputedStyle(was).color }], 300, EASE_OUT);
+      const fin = () => { pill.remove(); on.classList.remove('mo-hold'); };
+      if (a) a.onfinish = fin; else fin();
+      // えらびなおした下の中身は、ふわっと入れかえる
+      const m = mainEl(); let top = c; while (top && top.parentElement !== m) top = top.parentElement;
+      if (top) { let el = top.nextElementSibling, j = 0; while (el && j < 6) { if (!el.querySelector('.xfoot, .xkb')) anim(el, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], 420, EASE_OUT, { delay: j * 30 }); el = el.nextElementSibling; j++; } }
+    });
+  }
+
   // modal / toast
   function modal(o) {
     const bg = document.createElement('div'); bg.className = 'modal-bg';
     bg.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="${esc(o.title || '')}">${o.title ? `<h3>${esc(o.title)}</h3>` : ''}<div class="mbody">${o.body || ''}</div><div class="btns">${(o.buttons || []).map((b, i) => `<button class="btn ${b.cls || ''}" data-mb="${i}">${b.label}</button>`).join('')}</div></div>`;
     document.body.appendChild(bg);
-    const close = () => { bg.remove(); document.removeEventListener('keydown', onKey); };
+    const sheet = bg.querySelector('.modal');
+    const wide = () => window.innerWidth >= 600;
+    // 下からシートがあがってくる（広い画面では、まん中にふわっと出る）
+    anim(bg, [{ opacity: 0 }, { opacity: 1 }], 340, EASE_OUT);
+    anim(sheet, wide() ? [{ opacity: 0, transform: 'scale(.94)' }, { opacity: 1, transform: 'none' }] : [{ transform: 'translateY(100%)' }, { transform: 'translateY(0)' }], wide() ? 380 : 540, wide() ? SPRING : EASE);
+    let closed = false, dragY = 0;
+    const close = () => {
+      if (closed) return; closed = true;
+      document.removeEventListener('keydown', onKey);
+      if (RM || !bg.isConnected || typeof sheet.animate !== 'function') { bg.remove(); return; }
+      bg.classList.add('closing');
+      anim(bg, [{ opacity: 1 }, { opacity: 0 }], 300, EASE_OUT, { fill: 'forwards' });
+      anim(sheet, wide() ? [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.96)' }] : [{ transform: `translateY(${dragY}px)` }, { transform: 'translateY(100%)' }], wide() ? 240 : 340, EASE, { fill: 'forwards' });
+      setTimeout(() => bg.remove(), wide() ? 250 : 350);
+    };
+    // 上のつまみを下へひっぱると閉じる（スマホ）
+    if (o.dismiss !== false && !RM) {
+      const grab = document.createElement('div'); grab.className = 'grab'; grab.setAttribute('aria-hidden', 'true'); sheet.prepend(grab);
+      let y0 = 0, t0 = 0, last = [], on = false;
+      const zone = e => !wide() && (e.target === grab || (e.target.closest && e.target.closest('.modal > h3')));
+      sheet.addEventListener('pointerdown', e => { if (!zone(e) || closed) return; on = true; y0 = e.clientY; t0 = performance.now(); last = [[t0, 0]]; sheet.setPointerCapture(e.pointerId); sheet.getAnimations().forEach(a => a.cancel()); });
+      sheet.addEventListener('pointermove', e => {
+        if (!on) return; const d = e.clientY - y0; dragY = d > 0 ? d : d / 5; // 上へはすこしだけ
+        sheet.style.transform = `translateY(${dragY}px)`; bg.style.backgroundColor = `rgba(0, 0, 0, ${(0.55 * Math.max(0, 1 - Math.max(0, dragY) / (sheet.offsetHeight || 400))).toFixed(3)})`;
+        const now = performance.now(); last.push([now, dragY]); if (last.length > 6) last.shift();
+      });
+      const up = () => {
+        if (!on) return; on = false;
+        const [ta, ya] = last[0], [tb, yb] = last[last.length - 1]; const v = (yb - ya) / Math.max(1, tb - ta); // px/ms
+        if (dragY > Math.min(140, (sheet.offsetHeight || 400) * 0.3) || (v > 0.55 && dragY > 24)) { sheet.style.transform = ''; close(); if (o.onDismiss) o.onDismiss(); return; }
+        const from = dragY; dragY = 0; sheet.style.transform = ''; bg.style.backgroundColor = '';
+        anim(sheet, [{ transform: `translateY(${from}px)` }, { transform: 'translateY(0)' }], 420, SPRING);
+      };
+      sheet.addEventListener('pointerup', up); sheet.addEventListener('pointercancel', up);
+    }
     const onKey = e => { if (e.key === 'Escape' && o.dismiss !== false) close(); };
     document.addEventListener('keydown', onKey);
     bg.addEventListener('click', e => {
@@ -572,7 +725,9 @@
   function toast(msg) {
     let t = document.querySelector('.toast'); if (t) t.remove();
     t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg; document.body.appendChild(t);
-    clearTimeout(toastT); toastT = setTimeout(() => t.remove(), 2600);
+    anim(t, [{ opacity: 0, transform: 'translate(-50%, -28px) scale(.94)' }, { opacity: 1, transform: 'translate(-50%, 0) scale(1)' }], 520, SPRING);
+    clearTimeout(toastT);
+    toastT = setTimeout(() => { const a = anim(t, [{ opacity: 1, transform: 'translate(-50%, 0)' }, { opacity: 0, transform: 'translate(-50%, -16px) scale(.97)' }], 280, EASE_OUT, { fill: 'forwards' }); if (a) a.onfinish = () => t.remove(); else t.remove(); }, 2600);
   }
 
   // theme
@@ -738,7 +893,7 @@
   let updPending = false;
   const UPD_BUSY = ['quiz', 'examRun', 'examWarn', 'examIntro', 'goWarn', 'goNext', 'login', 'signup', 'tutorial'];
   function updReload(next) {
-    if (!updPending || examOn() || (quiz && !quiz.done) || document.querySelector('.modal-bg')) return false;
+    if (!updPending || examOn() || (quiz && !quiz.done) || document.querySelector('.modal-bg:not(.closing)')) return false;
     if (UPD_BUSY.includes(cur.name) || UPD_BUSY.includes(next || cur.name)) return false;
     updPending = false; flushAll(); location.reload(); return true;
   }
@@ -750,12 +905,13 @@
     if (name !== 'quiz' && cur.name === 'quiz' && quiz && !quiz.done) quiz = null;
     if (TABS.includes(name) && !opt.keep) hist = [];
     else if (!opt.replace) hist.push(cur);
+    navHint = opt.replace ? 'fade' : TABS.includes(name) ? 'tab' : 'push';
     cur = { name, p: p || {} };
     render(); window.scrollTo(0, 0);
   }
   // スマホの「戻る」ボタン（Android アプリ）。処理したら true。false のときはアプリを裏へ回す
   function nativeBack() {
-    const bgs = document.querySelectorAll('.modal-bg');
+    const bgs = document.querySelectorAll('.modal-bg:not(.closing)');
     if (bgs.length) { bgs[bgs.length - 1].click(); return true; } // まどを閉じる（閉じられないまどはそのまま）
     if (examOn() && cur.name === 'examRun') { toast('テスト中はもどれないよ'); return true; }
     if (cur.name === 'tutorial') { if (tut && tut.step > 0) { tut.step--; render(); return true; } return false; }
@@ -765,7 +921,7 @@
     if (me && cur.name !== 'home') { const t = tabOf(cur.name); go(TABS.includes(t) && t !== cur.name ? t : 'home'); return true; }
     return false;
   }
-  function back() { const prev = hist.pop(); if (!prev) { go('home'); return; } if (cur.name === 'quiz' && quiz && !quiz.done) { hist.push(prev); confirmQuit(() => { quiz = null; hist.pop(); cur = prev; render(); }); return; } cur = prev; render(); window.scrollTo(0, 0); }
+  function back() { const prev = hist.pop(); if (!prev) { go('home'); return; } if (cur.name === 'quiz' && quiz && !quiz.done) { hist.push(prev); confirmQuit(() => { quiz = null; hist.pop(); cur = prev; navHint = 'pop'; render(); }); return; } cur = prev; navHint = 'pop'; render(); window.scrollTo(0, 0); }
 
   const NAV = [['home', 'ホーム', 'home'], ['study', '勉強', 'book'], ['timer', 'タイマー', 'timer'], ['schedule', 'スケジュール', 'cal'], ['weak', '苦手', 'chart']];
   const tabOf = n => ({ understand: 'study', quiz: 'study', result: 'study', weakUnit: 'weak', profile: 'home', examIntro: 'exam', examSchool: 'exam', examWarn: 'exam', examRun: 'exam', examResult: 'exam', goWarn: 'exam', goNext: 'exam', goResult: 'exam' }[n] || n);
@@ -796,10 +952,31 @@
     H = {};
     Object.keys(CH).forEach(k => { delete CH[k]; });
     const out = scr(cur.p);
+    // どんな動きにするか（画面がかわったとき・問題がかわったとき）
+    const prevName = lastScr, hint = navHint; navHint = null;
+    const qi = cur.name === 'quiz' && quiz ? quiz.i : null, qd = !!(quiz && quiz.done), prevQi = lastQi;
+    let kind = null;
+    if (prevName && prevName !== cur.name) kind = hint || 'fade';
+    else if (prevName && (hint === 'push' || hint === 'pop')) kind = hint;
+    else if (qi !== null && prevName === 'quiz' && prevQi !== null && qi !== prevQi) kind = 'q';
+    else if (cur.name === 'quiz' && prevName === 'quiz' && qd && !lastQd) kind = 'fade';
+    lastScr = cur.name; lastQi = qi; lastQd = qd;
+    if (kind === 'tab' && !TABS.includes(prevName)) kind = 'fade';
+    const ghost = kind === 'push' || kind === 'pop' ? moGhost(kind) : null;
+    const nb = kind && kind !== 'q' ? app.querySelector('.nav button.on') : null; const navOld = nb ? nb.getBoundingClientRect() : null;
+    const flips = !kind && !mo ? flipCapture() : null;
+    if (kind) moEnd();
     app.innerHTML = out.html;
     H = out.h || {};
     if (out.after) out.after();
     document.title = (out.docTitle ? out.docTitle + ' | ' : '') + 'Study Go';
+    if (kind) {
+      moStart(kind, ghost, navOld);
+      // 問題の進みぐあいのバーを、前の長さからのばす
+      const bar = kind === 'q' && prevQi < qi && app.querySelector('.qtop .bar > i');
+      if (bar) anim(bar, [{ width: ((prevQi + 1) / quiz.items.length * 100) + '%' }, { width: bar.style.width }], 520, EASE);
+    } else if (mo && performance.now() - mo.t0 < MO_DUR[mo.kind]) moApply(performance.now() - mo.t0);
+    else { if (mo) moEnd(); flipPlay(flips); }
   }
   app.addEventListener('click', e => {
     const b = e.target.closest('[data-act]'); if (!b || !app.contains(b)) return;
@@ -1214,7 +1391,7 @@
     return {
       html: layout({ head: `<h1>${esc(SG.UNIT_NAMES[u.id])}</h1>`, nav: false, body }), docTitle: 'スタディーズ',
       h: {
-        quit() { confirmQuit(() => { const prev = hist.pop(); cur = prev || { name: 'study', p: {} }; render(); window.scrollTo(0, 0); }); },
+        quit() { confirmQuit(() => { const prev = hist.pop(); cur = prev || { name: 'study', p: {} }; navHint = 'pop'; render(); window.scrollTo(0, 0); }); },
         pick(b) { if (it.answered) return; const c = it.opts[+b.dataset.i]; answer(it, c, c === String(q.a)); },
         tpick(b) { if (it.answered) return; const k = +b.dataset.k; if (!it.picked.includes(k)) it.picked.push(k); beep('tap'); render(); },
         unpick(b) { if (it.answered) return; it.picked.splice(+b.dataset.k, 1); render(); },
@@ -2659,7 +2836,7 @@
   window.addEventListener('resize', () => { if (cur.name === 'examRun') exPad(); });
   // パソコンのキーボードでも入力できる（予測変換のない直接入力）
   document.addEventListener('keydown', e => {
-    if (cur.name !== 'examRun' || !xu || !xu.kb || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.modal-bg')) return;
+    if (cur.name !== 'examRun' || !xu || !xu.kb || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.modal-bg:not(.closing)')) return;
     let v = null;
     if (e.key === 'Backspace') v = 'BS'; else if (e.key === 'Enter' || e.key === 'Escape') v = 'OK';
     else if (xu.kb.kj) { if (e.key && xu.kb.pool.includes(e.key)) v = e.key; }
@@ -2787,7 +2964,7 @@
     if (cur.name !== 'goNext' || !goCd || cur.p.mid !== goCd.mid) { goCd = null; return; }
     const sec = Math.max(0, Math.ceil((goCd.until - Date.now()) / 1000));
     document.querySelectorAll('[data-x="gocd"]').forEach(n => { n.textContent = sec; });
-    if (sec <= 0 && !appBg() && !document.querySelector('.modal-bg')) goRun(goCd.mid);
+    if (sec <= 0 && !appBg() && !document.querySelector('.modal-bg:not(.closing)')) goRun(goCd.mid);
   }
   // 教科の流れ（国 → 英 → 数 → 理 → 社）。済んだ教科・いまの教科・これからの教科
   const goFlow = (m, a, now) => `<div class="xgo-flow" role="list" aria-label="教科の順番">${m.subs.map((id, i) => {
