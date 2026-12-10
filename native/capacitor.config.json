@@ -1,0 +1,16 @@
+{
+  "appId": "app.studygo",
+  "appName": "Study Go",
+  "webDir": "www",
+  "backgroundColor": "#080c15",
+  "android": {
+    "backgroundColor": "#080c15"
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "native",
+      "initialViewportFitValueHint": "cover",
+      "style": "DARK"
+    }
+  }
+}

@@ -4,6 +4,9 @@
   const esc = SG.esc, fmt = SG.fmt, R = SG.rnd;
   const app = document.getElementById('app');
   const VERSION = '1.0.0';
+  // Android アプリ（Capacitor）の中で動いているとき。アプリ専用の機能は nat() で呼ぶ
+  const NATIVE = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform() && typeof window.Capacitor.nativePromise === 'function');
+  const nat = (plugin, method, opt) => window.Capacitor.nativePromise(plugin, method, opt || {});
 
   // ================= icons =================
   const sv = (d, cls) => `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -585,7 +588,10 @@
     const t = THEMES.find(x => x.id === S.settings.theme) || THEMES[0];
     document.documentElement.dataset.sgt = t.id;
     const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t.c[0];
+    const bar = ['light', 'pink'].includes(t.id) ? 'LIGHT' : 'DARK'; // 上と下のバーの文字・アイコンの色
+    if (NATIVE && bar !== barStyle) { barStyle = bar; nat('SystemBars', 'setStyle', { style: bar }).catch(() => {}); }
   }
+  let barStyle = '';
 
   // ================= timer engine =================
   const T = {
@@ -647,15 +653,21 @@
     } else { T.resume(); toast('おかえり！タイマーを再開したよ'); }
     render();
   }
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { exLeave(); if (goCd) goCd = null; onHide(); flushAll(); return; }
+  // アプリが見えなくなった／もどってきた（ブラウザの visibilitychange と、Android アプリからの知らせの両方で呼ばれる）
+  let bgNow = false;
+  const appBg = () => document.hidden || bgNow;
+  function appHidden() { if (bgNow) return; bgNow = true; exLeave(); if (goCd) goCd = null; onHide(); flushAll(); }
+  function appShown() {
+    if (!bgNow) return; bgNow = false;
     if (me && cur.name === 'examResult') { const r = S.exam.res.find(y => y.rid === cur.p.rid); if (r && r.nb) { delete r.nb; save(); } }
     if (me && cur.name === 'goNext') render(); // 自動スタートのカウントダウンは止めて、自分で始めてもらう
     onShow();
-  });
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) appHidden(); else appShown(); });
+  const nativePause = paused => { if (paused) appHidden(); else appShown(); };
   window.addEventListener('pagehide', () => { exLeave(); onHide(); flushAll(); });
   window.addEventListener('beforeunload', () => { flushAll(); });
-  window.addEventListener('focus', () => { if (!document.hidden) onShow(); });
+  window.addEventListener('focus', () => { if (!appBg()) onShow(); });
   // 前回アプリが閉じられたときに計測中だった場合（最後の記録時刻で一時停止あつかい）
   function recoverTimer() {
     const a = T.a; if (!a || !a.running) return;
@@ -740,6 +752,18 @@
     else if (!opt.replace) hist.push(cur);
     cur = { name, p: p || {} };
     render(); window.scrollTo(0, 0);
+  }
+  // スマホの「戻る」ボタン（Android アプリ）。処理したら true。false のときはアプリを裏へ回す
+  function nativeBack() {
+    const bgs = document.querySelectorAll('.modal-bg');
+    if (bgs.length) { bgs[bgs.length - 1].click(); return true; } // まどを閉じる（閉じられないまどはそのまま）
+    if (examOn() && cur.name === 'examRun') { toast('テスト中はもどれないよ'); return true; }
+    if (cur.name === 'tutorial') { if (tut && tut.step > 0) { tut.step--; render(); return true; } return false; }
+    const q = cur.name === 'quiz' && app.querySelector('[data-act="quit"]'); if (q) { q.click(); return true; }
+    const bb = app.querySelector('.topbar [data-act="back"]'); if (bb) { bb.click(); return true; }
+    if (hist.length) { back(); return true; }
+    if (me && cur.name !== 'home') { const t = tabOf(cur.name); go(TABS.includes(t) && t !== cur.name ? t : 'home'); return true; }
+    return false;
   }
   function back() { const prev = hist.pop(); if (!prev) { go('home'); return; } if (cur.name === 'quiz' && quiz && !quiz.done) { hist.push(prev); confirmQuit(() => { quiz = null; hist.pop(); cur = prev; render(); }); return; } cur = prev; render(); window.scrollTo(0, 0); }
 
@@ -1921,7 +1945,7 @@
     if (r && r.go) {
       const a = goAtt(r.go);
       // 時間切れ・次へ進むときは、少し待ってから自動で次の教科を始める（アプリから出たときは自分で始める）
-      goCd = a && !a.fin && reason !== 'left' && !document.hidden ? { mid: r.go, until: Date.now() + GO_CD_MS } : null;
+      goCd = a && !a.fin && reason !== 'left' && !appBg() ? { mid: r.go, until: Date.now() + GO_CD_MS } : null;
       cur = { name: a && a.fin ? 'goResult' : 'goNext', p: { mid: r.go } };
     } else cur = r ? { name: 'examResult', p: { rid: r.rid } } : { name: 'exam', p: {} };
     render(); window.scrollTo(0, 0);
@@ -1941,6 +1965,7 @@
 
   // 充電の確認（Battery Status API が使えない端末では、自分で確認してもらう）
   function readBattery() {
+    if (NATIVE) return nat('StudyGo', 'battery').then(r => (r && r.ok ? { api: true, level: r.level, charging: !!r.charging } : { api: false })).catch(() => ({ api: false }));
     try { if (navigator.getBattery) return navigator.getBattery().then(b => ({ api: true, level: b.level, charging: b.charging })).catch(() => ({ api: false })); } catch (e) { /* ignore */ }
     return Promise.resolve({ api: false });
   }
@@ -2718,7 +2743,7 @@
     return {
       html: layout({ title: 'テストの結果', body, right: '' }), docTitle: 'テストの結果',
       // 結果をしばらく表示できたら、次回のお知らせは出さない（アプリを閉じたときは出す）
-      after() { if (r.nb) setTimeout(() => { if (r.nb && !document.hidden && cur.name === 'examResult' && cur.p.rid === r.rid) { delete r.nb; save(); } }, 1500); },
+      after() { if (r.nb) setTimeout(() => { if (r.nb && !appBg() && cur.name === 'examResult' && cur.p.rid === r.rid) { delete r.nb; save(); } }, 1500); },
       h: {
         ans() { xr.open = !xr.open; render(); },
         top() { go('exam'); },
@@ -2762,7 +2787,7 @@
     if (cur.name !== 'goNext' || !goCd || cur.p.mid !== goCd.mid) { goCd = null; return; }
     const sec = Math.max(0, Math.ceil((goCd.until - Date.now()) / 1000));
     document.querySelectorAll('[data-x="gocd"]').forEach(n => { n.textContent = sec; });
-    if (sec <= 0 && !document.hidden && !document.querySelector('.modal-bg')) goRun(goCd.mid);
+    if (sec <= 0 && !appBg() && !document.querySelector('.modal-bg')) goRun(goCd.mid);
   }
   // 教科の流れ（国 → 英 → 数 → 理 → 社）。済んだ教科・いまの教科・これからの教科
   const goFlow = (m, a, now) => `<div class="xgo-flow" role="list" aria-label="教科の順番">${m.subs.map((id, i) => {
@@ -2871,7 +2896,7 @@
     return {
       html: layout({ title: 'Go模試', body, nav: false, right: '' }), docTitle: 'Go模試',
       h: { goNow() { goRun(m.id); }, goLater() { goCd = null; go('exam'); } },
-      after() { if (a.nb) setTimeout(() => { const aa = goAtt(m.id); if (aa && aa.nb && !document.hidden && cur.name === 'goNext') { delete aa.nb; save(); } }, 1500); }
+      after() { if (a.nb) setTimeout(() => { const aa = goAtt(m.id); if (aa && aa.nb && !appBg() && cur.name === 'goNext') { delete aa.nb; save(); } }, 1500); }
     };
   }
 
@@ -2930,7 +2955,7 @@
       <button class="btn block" data-act="top" style="margin-top:12px">入試トップへ</button>`;
     return {
       html: layout({ title: 'Go模試の結果', body, right: '' }), docTitle: 'Go模試の結果',
-      after() { if (a.nb) setTimeout(() => { const aa = goAtt(m.id); if (aa && aa.nb && !document.hidden && cur.name === 'goResult') { delete aa.nb; save(); } }, 1500); },
+      after() { if (a.nb) setTimeout(() => { const aa = goAtt(m.id); if (aa && aa.nb && !appBg() && cur.name === 'goResult') { delete aa.nb; save(); } }, 1500); },
       h: {
         goOpen(b) {
           const k = +b.dataset.k; goR.open = goR.open === k ? -1 : k; render();
@@ -3033,7 +3058,7 @@
           const data = JSON.stringify(S);
           const fname = `studygo-backup-${today()}.json`;
           modal({ title: 'バックアップ', body: `<p class="sub" style="margin-top:0">「ファイルに保存」でバックアップファイルを保存できるよ。うまくいかないときは、下の文字をすべてコピーしてメモなどに保存してね。</p><textarea class="input" readonly>${esc(data)}</textarea>`, buttons: [
-            { label: 'ファイルに保存', cls: 'primary', act: () => { try { const url = URL.createObjectURL(new Blob([data], { type: 'application/json' })); const a = document.createElement('a'); a.href = url; a.download = fname; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000); toast('ファイルを保存したよ'); } catch (e) { toast('この環境ではファイル保存ができないみたい…コピーしてね'); } return true; } },
+            { label: 'ファイルに保存', cls: 'primary', act: () => { if (NATIVE) { nat('StudyGo', 'saveText', { name: fname, text: data }).then(r => toast(r && r.saved ? 'ファイルを保存したよ' : '保存をやめたよ')).catch(() => toast('保存できなかったよ。「コピー」を使ってね')); return; } try { const url = URL.createObjectURL(new Blob([data], { type: 'application/json' })); const a = document.createElement('a'); a.href = url; a.download = fname; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000); toast('ファイルを保存したよ'); } catch (e) { toast('この環境ではファイル保存ができないみたい…コピーしてね'); } return true; } },
             { label: 'コピー', act: (bg) => { const t = bg.querySelector('textarea'); t.select(); let ok = false; try { if (navigator.clipboard) { navigator.clipboard.writeText(data); ok = true; } else ok = document.execCommand('copy'); } catch (e) { ok = false; } toast(ok ? 'コピーしたよ' : '手動でコピーしてね'); return true; } },
             { label: 'とじる' }], focus: false });
         },
@@ -3216,7 +3241,7 @@
     if (a) enterAccount(a, ACC.keep === a.id);
   })();
   render();
-  if (me && T.a && T.a.auto && !document.hidden) onShow();
+  if (me && T.a && T.a.auto && !appBg()) onShow();
   // localStorage のアカウント一覧が消えていたら、IndexedDB の予備から取りもどす
   SG.store.regLoadIdb().then(o => {
     if (!o || !regMerge(o)) return;
@@ -3227,7 +3252,7 @@
   SG.store.persist();
   cloudInit();
   window.addEventListener('load', () => { setTimeout(cloudInit, 0); });
-  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && window.top === window.self) {
+  if (!NATIVE && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol) && window.top === window.self) {
     window.addEventListener('load', () => {
       try {
         const had = !!navigator.serviceWorker.controller; let done = false;
@@ -3240,5 +3265,5 @@
       } catch (e) { /* ignore */ }
     });
   }
-  SG.app = { go, state: () => S, T, startQuiz, checkLogin, qitem: () => (quiz ? quiz.items[quiz.i] : null), lvInfo };
+  SG.app = { go, state: () => S, T, startQuiz, checkLogin, qitem: () => (quiz ? quiz.items[quiz.i] : null), lvInfo, nativeBack, nativePause };
 })(SG);
