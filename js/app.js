@@ -3,7 +3,7 @@
   'use strict';
   const esc = SG.esc, fmt = SG.fmt, R = SG.rnd;
   const app = document.getElementById('app');
-  const VERSION = '1.0.1';
+  const VERSION = '1.0.1.5';
   // Android アプリ（Capacitor）の中で動いているとき。アプリ専用の機能は nat() で呼ぶ
   const NATIVE = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform() && typeof window.Capacitor.nativePromise === 'function');
   const nat = (plugin, method, opt) => window.Capacitor.nativePromise(plugin, method, opt || {});
@@ -747,7 +747,8 @@
   let spk = { mode: 'idle', it: null, who: '', t0: 0, sec: 15, iv: null, rec: null, safe: null };
   let spkNoMic = false;
   const spkMicOk = () => SPK.canHear() && !spkNoMic;
-  const spkLines = q => q.lines.concat(q.ask ? [['Question', 'n', 'Question: ' + q.ask]] : []);
+  const spkLines = q => q.speech || q.lines.concat(q.ask ? [['Question', 'n', 'Question: ' + q.ask]] : []);
+  function oralU(u) { return !!(u && (u.speak || u.listen)); } // スピーキング・リスニング（決まった10題・応用なし）
   const spkOnIt = it => cur.name === 'quiz' && quiz && quiz.items[quiz.i] === it;
   function spkStop() {
     if (spk.mode === 'play') SPK.stopSay();
@@ -819,6 +820,13 @@
     let prev = '';
     return `<div class="spk-script">${spkLines(q).map(([w, , t]) => { const nm = w && w !== prev ? `<b>${esc(w)}:</b> ` : ''; prev = w; return w === 'Question' ? `<p class="spk-q">${esc(t)}</p>` : `<p>${nm}<span class="en">${esc(t)}</span></p>`; }).join('')}</div>`;
   }
+  // 音声ボタン（2回まで）。読み上げが使えない端末では英文を表示する
+  function spkAudioHtml(it) {
+    const q = it.q, left = SPK_MAXP - it.plays, playNow = spk.mode === 'play' && spk.it === it;
+    return it.noTts ? `<div class="spk-note">${ICON.alert}<span>この端末では音声を再生できないので、英文を読んで答えてね</span></div>${spkScriptHtml(q)}` : `<div class="spk-audio">
+        <button class="btn spk-play${playNow ? ' on' : ''}" data-act="spkPlay" ${!playNow && left <= 0 ? 'disabled' : ''}>${playNow ? ICON.stop + '止める' : ICON.vol + (it.plays ? (left > 0 ? `もう一度聞く（あと${left}回）` : '音声は2回まで') : '音声を聞く（2回まで）')}</button>
+        <div class="spk-now" aria-live="polite">${playNow ? `<span class="spk-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span data-spk="who">${esc(spk.who || '')}</span>` : ''}</div></div>`;
+  }
   function speakArea(it) {
     if (!SPK.canSay()) it.noTts = true; // 読み上げが使えない端末では、はじめから英文を見せる
     const q = it.q, left = SPK_MAXP - it.plays;
@@ -826,11 +834,7 @@
     const mic = spkMicOk(), ready = it.plays > 0 || it.noTts;
     const st = recNow ? `聞いています…話し終わったらボタンをタップ（のこり ${Math.max(0, Math.ceil(spk.sec - (Date.now() - spk.t0) / 1000))}秒）` : playNow ? '音声が終わったら、マイクで答えよう' : !ready ? 'まず音声を聞こう' : it.user ? 'もう一度話すときは、マイクをタップ' : `マイクをタップして、英語で答えよう（${q.sec || 15}秒）`;
     return `<div class="spk">
-      ${it.noTts ? `<div class="spk-note">${ICON.alert}<span>この端末では音声を再生できないので、英文を読んで答えてね</span></div>${spkScriptHtml(q)}` : `
-      <div class="spk-audio">
-        <button class="btn spk-play${playNow ? ' on' : ''}" data-act="spkPlay" ${!playNow && left <= 0 ? 'disabled' : ''}>${playNow ? ICON.stop + '止める' : ICON.vol + (it.plays ? (left > 0 ? `もう一度聞く（あと${left}回）` : '音声は2回まで') : '音声を聞く（2回まで）')}</button>
-        <div class="spk-now" aria-live="polite">${playNow ? `<span class="spk-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span data-spk="who">${esc(spk.who || '')}</span>` : ''}</div>
-      </div>`}
+      ${spkAudioHtml(it)}
       <div class="spk-ask">${q.ask ? `<span class="tag ac">Question</span><b class="en">${esc(q.ask)}</b>` : `<span class="tag ac">あなたの番</span><b>${esc(q.task || '')}</b>`}</div>
       ${mic ? `<div class="spk-mic">
         <button class="mic-btn${recNow ? ' rec' : ''}" data-act="spkMic" aria-label="${recNow ? '話し終わった' : 'マイクで答える'}" ${!recNow && (!ready || playNow) ? 'disabled' : ''}>
@@ -853,6 +857,28 @@
       <details class="spk-sc"><summary>放送文（スクリプト）を見る</summary>${spkScriptHtml(q)}</details>
       ${q.exp ? `<div class="exp">${fmt(q.exp)}</div>` : ''}
       ${g.ok ? '' : `<div style="margin-top:10px">${fuwa(m[0] + 'この問題は次回の復習に入れておくね…', m[1], 'sm')}</div>`}</div>`;
+  }
+
+  function listenArea(it) {
+    if (!SPK.canSay()) it.noTts = true;
+    const q = it.q, ready = it.plays > 0 || it.noTts, multi = q.qs.length > 1, L = SG.listen;
+    return `<div class="spk lsn${ready ? ' ready' : ''}">
+      ${spkAudioHtml(it)}
+      ${!ready ? '<p class="sub lsn-pre">先に質問と選択肢を読んでから、音声を聞こう</p>' : ''}
+      ${q.qs.map((s, j) => `<div class="lsn-q">
+        <div class="spk-ask"><span class="tag ac">${multi ? `（${j + 1}）` : s.ask ? 'Question' : '応答'}</span><b${s.ask ? ' class="en"' : ''}>${esc(s.ask || s.lab || '')}</b></div>
+        <div class="lsn-chs ${s.kind}${s.kind === 'pic' && s.pics[0][0] === 'bars' ? ' graph' : ''}">${L.K.map((kk, k) => { const on = it.sel[j] === k; const st = it.answered ? (k === s.a ? ' ok' : on ? ' ng' : '') : on ? ' on' : ''; return `<button class="lsn-ch${st}" data-act="lsnPick" data-s="${j}" data-i="${k}" aria-pressed="${on}" aria-label="${esc(L.chName(s, k))}" ${it.answered || !ready ? 'disabled' : ''}><span class="lsn-k">${kk}</span>${L.chHtml(s, k)}</button>`; }).join('')}</div>
+      </div>`).join('')}
+    </div>`;
+  }
+  function listenFeedback(it, m) {
+    const q = it.q, multi = q.qs.length > 1, L = SG.listen;
+    const head = it.ok ? (multi ? '全問正解！' : m[0]) : it.pts ? 'もう少し' : '不正解';
+    return `<div class="feedback ${it.ok ? 'ok' : 'ng'}" role="status"><h3>${it.ok ? ICON.check : ICON.x}${multi ? `${it.pts} / ${it.max}問正解　` : ''}${head}</h3>
+      <ul class="lsn-res">${q.qs.map((s, j) => `<li class="${it.res[j] ? 'ok' : 'ng'}">${it.res[j] ? ICON.check : ICON.x}<div class="grow"><b>${multi ? `（${j + 1}）` : ''}正解：${esc(L.chName(s, s.a))}</b>${it.res[j] ? '' : `<small>あなたの答え：${esc(L.chName(s, it.sel[j]))}</small>`}${s.exp ? `<div class="exp">${fmt(s.exp)}</div>` : ''}</div></li>`).join('')}</ul>
+      ${SPK.canSay() ? `<div class="spk-fbtn"><button class="btn sm" data-act="spkScript">${ICON.vol}放送文をもう一度聞く</button></div>` : ''}
+      <details class="spk-sc"><summary>放送文（スクリプト）を見る</summary>${spkScriptHtml(q)}</details>
+      ${it.ok ? '' : `<div style="margin-top:10px">${fuwa(m[0] + 'この問題は次回の復習に入れておくね…', m[1], 'sm')}</div>`}</div>`;
   }
 
   // modal / toast
@@ -1031,7 +1057,7 @@
 
   // 以前の記録から応用モードの解放を引きつぐ
   function migrateLv() {
-    (S.study.sessions || []).forEach(s => { if (!s.rv && !s.es && !s.adv && SG.UNIT[s.u] && !SG.UNIT[s.u].adv && !SG.UNIT[s.u].elem && !SG.UNIT[s.u].speak && ADV_OK.includes(s.rank)) S.lv.adv[s.u] = 1; });
+    (S.study.sessions || []).forEach(s => { if (!s.rv && !s.es && !s.adv && SG.UNIT[s.u] && !SG.UNIT[s.u].adv && !SG.UNIT[s.u].elem && !oralU(SG.UNIT[s.u]) && ADV_OK.includes(s.rank)) S.lv.adv[s.u] = 1; });
     if (!Array.isArray(S.prof.emb)) S.prof.emb = [];
   }
   // ログインボーナス（ログインした日数で経験値がもらえる）
@@ -1395,13 +1421,13 @@
     const w = unitWeak(u.id); const wr = wrongOf(u.id).length; const ss = sessionsOf(s => s.u === u.id);
     const best = ss.length ? Math.max(...ss.map(s => s.sc || pct(s.c, s.n))) : null;
     return `<article class="unit">
-      <div class="unit-head"><span class="unit-ico" style="background:${subColor(u.sub)};color:${subInk(u.sub)}">${SG.SUBJ[u.sub].short}</span><div class="grow"><h3>${esc(u.name)}</h3><div class="meta"><span class="tag">${SG.gradeLabel(u)}</span>${u.field ? `<span class="tag">${u.field}</span>` : ''}<span class="tag">${u.n}問</span>${u.nyushi ? '<span class="tag warn">毎回20問</span>' : ''}${u.speak ? '<span class="tag warn">話して答える</span>' : ''}${w !== null ? `<span class="tag ${w >= 50 ? 'ng' : w >= 25 ? 'warn' : 'ok'}">苦手率 ${w}%</span>` : ''}${wr ? `<span class="tag ac">復習 ${wr}問</span>` : ''}</div></div></div>
+      <div class="unit-head"><span class="unit-ico" style="background:${subColor(u.sub)};color:${subInk(u.sub)}">${SG.SUBJ[u.sub].short}</span><div class="grow"><h3>${esc(u.name)}</h3><div class="meta"><span class="tag">${SG.gradeLabel(u)}</span>${u.field ? `<span class="tag">${u.field}</span>` : ''}<span class="tag">${u.n}問</span>${u.nyushi ? '<span class="tag warn">毎回20問</span>' : ''}${u.speak ? '<span class="tag warn">話して答える</span>' : u.listen ? '<span class="tag warn">聞いて答える</span>' : ''}${w !== null ? `<span class="tag ${w >= 50 ? 'ng' : w >= 25 ? 'warn' : 'ok'}">苦手率 ${w}%</span>` : ''}${wr ? `<span class="tag ac">復習 ${wr}問</span>` : ''}</div></div></div>
       ${ss.length ? `<div class="prog"><span>ベスト</span><div class="bar"><i style="width:${best}%"></i></div><span>${best}点</span></div>` : ''}
       <div class="acts">
         <button class="btn" data-act="und" data-u="${u.id}" ${u.und ? '' : 'disabled'}>${ICON.eye}${u.und ? 'アンダースタンド' : '解説は非対応'}</button>
-        <button class="btn primary" data-act="play" data-u="${u.id}">${u.speak ? ICON.mic + 'テストを受ける' : ICON.pen + 'スタディーズ'}</button>
+        <button class="btn primary" data-act="play" data-u="${u.id}">${u.speak ? ICON.mic + 'テストを受ける' : u.listen ? ICON.vol + 'テストを受ける' : ICON.pen + 'スタディーズ'}</button>
       </div>
-      ${u.speak ? '<p class="sub" style="margin:8px 2px 0">音声を聞いて、マイクで英語を話して答えるよ（1問3点・10問）。マイクが使えないときはキーボードで答えてもOK。</p>' : ''}
+      ${u.speak ? '<p class="sub" style="margin:8px 2px 0">音声を聞いて、マイクで英語を話して答えるよ（1問3点・10問）。マイクが使えないときはキーボードで答えてもOK。</p>' : u.listen ? '<p class="sub" style="margin:8px 2px 0">音声を聞いて、ア〜エから答えを選ぶよ（10題・13問）。音声は1題につき2回まで聞けるよ。</p>' : ''}
       ${u.essay ? `<button class="btn sm ghost block" style="margin-top:8px" data-act="essay" data-u="${u.id}">${ICON.pen}自由英作文だけ練習（3問）</button>` : ''}
       ${wr ? `<button class="btn sm ghost block" style="margin-top:8px" data-act="review" data-u="${u.id}">${ICON.refresh}まちがえた問題だけ復習（${wr}問）</button>` : ''}
       ${advRow(u)}
@@ -1409,7 +1435,7 @@
   }
   // 応用モード（スタディーズで B ランク以上をとると解放）
   function advRow(u) {
-    if (u.elem || u.speak) return ''; // 小学生（Beta）とスピーキングは基礎のみ
+    if (u.elem || oralU(u)) return ''; // 小学生（Beta）とスピーキング・リスニングは基礎のみ
     const aid = SG.advId(u.id);
     if (!S.lv.adv[u.id]) return `<button class="adv-btn lock" data-act="advLock" data-u="${u.id}">${ICON.lock}<span class="grow"><b>応用モード</b><small>スタディーズで B ランク以上をとると解放</small></span></button>`;
     const ss = sessionsOf(s => s.u === aid); const best = ss.length ? Math.max(...ss.map(s => s.sc || 0)) : null; const wa = wrongOf(aid).length;
@@ -1478,6 +1504,7 @@
   function decideMode(q) {
     if (q.w === 'essay') return { q, mode: 'essay' };
     if (q.w === 'speak') return { q, mode: 'speak', plays: 0 };
+    if (q.w === 'listen') return { q, mode: 'listen', plays: 0, sel: [] };
     if (q.w === 'fill') return { q, mode: 'fill', vals: {} };
     if (q.mode === 'input' && !q.w) return { q, mode: 'input' }; // 応用モード：記述式
     const ch = ensureChoices(q);
@@ -1503,8 +1530,8 @@
     if (opt.essay) {
       main = fresh(bank.filter(q => q.w === 'essay')).slice(0, 3);
       if (!main.length) return;
-    } else if (u.speak && !reviewOnly) {
-      main = bank.slice(); // スピーキングテスト：10問を順番どおりに
+    } else if (oralU(u) && !reviewOnly) {
+      main = bank.slice(); // スピーキング・リスニングテスト：10題を順番どおりに
     } else if (reviewOnly) {
       main = R.shuffle(wrong).slice(0, 20).map(id => SG.byId(id)).filter(Boolean);
       if (!main.length) { toast('復習する問題はないよ'); return; }
@@ -1534,12 +1561,14 @@
     const u = SG.UNIT[quiz.uid]; const it = quiz.items[quiz.i]; const q = it.q; const N = quiz.items.length;
     const keyset = u.sub === 'ja' ? KEYS.ja : KEYS.other;
     const isEn = u.sub === 'en';
-    const modeLbl = { choice: '選択式', input: '記述式', order: '並べかえ', essay: '自由英作文', speak: 'スピーキング', fill: q.fig ? '図に書き込み' : '連問（すべて正解で得点）' }[it.mode];
+    const modeLbl = { choice: '選択式', input: '記述式', order: '並べかえ', essay: '自由英作文', speak: 'スピーキング', listen: 'リスニング', fill: q.fig ? '図に書き込み' : '連問（すべて正解で得点）' }[it.mode];
     const isFill = it.mode === 'fill';
     const nExtra = (q.extra || []).length;
     let area = '';
     if (it.mode === 'speak') {
       area = speakArea(it);
+    } else if (it.mode === 'listen') {
+      area = listenArea(it);
     } else if (it.mode === 'essay') {
       const cnt = SG.essay.counts(it.user || '');
       area = `<div class="essay-box">
@@ -1569,7 +1598,7 @@
       <div class="mode-tag"><span class="tag" style="background:${subColor(u.sub)};color:${subInk(u.sub)}">${uSubName(u)}</span><span class="tag">${esc(q.tag || u.name)}</span><span class="tag ac">${modeLbl}</span>${q.adv ? '<span class="tag adv">応用</span>' : ''}${it.rv ? '<span class="tag warn">復習</span>' : ''}</div>
       <section class="qcard">
         ${q.passage ? `<div class="passage-h">本文</div><div class="passage ${isEn ? 'en' : ''}">${fmt(q.passage)}</div>` : ''}
-        ${q.w === 'speak' ? `<div class="spk-title">No.${q.no}　${esc(q.title)}</div>` : ''}
+        ${q.w === 'speak' || q.w === 'listen' ? `<div class="spk-title">No.${q.no}　${esc(q.title)}</div>` : ''}
         <div class="qtext">${fmt(q.q)}</div>
         ${isFill && q.fig ? fillFig(it) : q.fig ? `<div class="fig">${SG.fig.render(q.fig)}</div>` : ''}
       </section>
@@ -1579,7 +1608,7 @@
       <div class="qfoot">
         ${it.answered ? `<button class="btn primary" data-act="nextQ" id="nextQ">${quiz.i + 1 >= N ? '結果を見る' : '次の問題へ'}</button>` : `
           <button class="btn" data-act="hint" ${it.hint ? 'disabled' : ''}>${ICON.bulb}ヒント</button>
-          ${it.mode !== 'choice' ? `<button class="btn primary" data-act="submit">${it.mode === 'essay' || it.mode === 'speak' ? '採点する' : '答える'}</button>` : ''}`}
+          ${it.mode !== 'choice' ? `<button class="btn primary" data-act="submit">${it.mode === 'essay' || it.mode === 'speak' ? '採点する' : it.mode === 'listen' ? '答え合わせ' : '答える'}</button>` : ''}`}
       </div>`;
     return {
       html: layout({ head: `<h1>${esc(SG.UNIT_NAMES[u.id])}</h1>`, nav: false, body }), docTitle: 'スタディーズ',
@@ -1589,6 +1618,7 @@
         sin(el) { it.user = el.value; },
         spkScript() { spkListen(it, spkLines(q)); },
         spkModel() { spkListen(it, [['', 'n', q.a]]); },
+        lsnPick(b) { if (it.answered) return; it.sel[+b.dataset.s] = +b.dataset.i; beep('tap'); render(); },
         quit() { confirmQuit(() => { const prev = hist.pop(); cur = prev || { name: 'study', p: {} }; navHint = 'pop'; render(); window.scrollTo(0, 0); }); },
         pick(b) { if (it.answered) return; const c = it.opts[+b.dataset.i]; answer(it, c, c === String(q.a)); },
         tpick(b) { if (it.answered) return; const k = +b.dataset.k; if (!it.picked.includes(k)) it.picked.push(k); beep('tap'); render(); },
@@ -1613,6 +1643,14 @@
             spkStop();
             it.sg = SG.speak.grade(q, val); it.pts = it.sg.pts;
             answer(it, val, it.sg.ok);
+            return;
+          }
+          if (it.mode === 'listen') {
+            const qs = q.qs; const miss = qs.findIndex((x, k) => it.sel[k] == null);
+            if (miss >= 0) { toast(!(it.plays > 0 || it.noTts) ? 'まず音声を聞こう' : qs.length > 1 ? `（${miss + 1}）にも答えてね` : 'ア〜エから答えを選んでね'); return; }
+            spkStop();
+            it.res = qs.map((x, k) => it.sel[k] === x.a); it.pts = it.res.filter(Boolean).length; it.max = qs.length;
+            answer(it, qs.map((x, k) => (qs.length > 1 ? `（${k + 1}）` : '') + SG.listen.K[it.sel[k]]).join(' '), it.res.every(Boolean));
             return;
           }
           if (it.mode === 'essay') {
@@ -1691,6 +1729,7 @@
     const q = it.q; const m = it.ok ? OKMSG[(quiz.i) % OKMSG.length] : NGMSG[(quiz.i) % NGMSG.length];
     if (it.mode === 'essay' && it.essay) return essayFeedback(it, m);
     if (it.mode === 'speak' && it.sg) return speakFeedback(it, m);
+    if (it.mode === 'listen' && it.res) return listenFeedback(it, m);
     if (it.mode === 'fill' && it.res) {
       const list = `<ul class="fill-list">${(q.blanks || []).map((b, j) => `<li class="${it.res[j] ? 'ok' : 'ng'}">${it.res[j] ? ICON.check : ICON.x}<span><b>（${esc(b.k)}）${esc(b.a)}${esc(b.un || '')}</b>${it.res[j] ? '' : `<small>あなたの答え：${esc(String(it.vals[b.k] || '').trim())}</small>`}</span></li>`).join('')}</ul>`;
       if (it.ok) return `<div class="feedback ok" role="status"><h3>${ICON.check}${m[0]}</h3>${list}${q.exp ? `<div class="exp">${fmt(q.exp)}</div>` : ''}</div>`;
@@ -1702,8 +1741,9 @@
   function finishQuiz() {
     const z = quiz; z.done = true;
     const items = z.items; const n = items.length; const c = items.filter(x => x.ok).length; const h = items.filter(x => x.hint).length;
-    const isSp = !!(SG.UNIT[z.uid] && SG.UNIT[z.uid].speak); const pt = items.reduce((a, x) => a + (x.pts || 0), 0);
-    const raw = n ? (isSp ? pt / (n * 3) * 100 : c / n * 100) : 0; const score = Math.max(0, Math.round(raw - h * 1.5));
+    const isSp = !!(SG.UNIT[z.uid] && SG.UNIT[z.uid].speak), isLs = !!(SG.UNIT[z.uid] && SG.UNIT[z.uid].listen); const pt = items.reduce((a, x) => a + (x.pts || 0), 0);
+    const pm = isSp ? n * 3 : isLs ? items.reduce((a, x) => a + (x.max || 1), 0) : n;
+    const raw = n ? (isSp || isLs ? pt / pm * 100 : c / n * 100) : 0; const score = Math.max(0, Math.round(raw - h * 1.5));
     const rank = score >= 95 ? 'S' : score >= 85 ? 'A' : score >= 70 ? 'B' : score >= 55 ? 'C' : score >= 40 ? 'D' : 'E';
     const tags = {};
     items.forEach(x => { const t = x.q.tag || '問題'; tags[t] = tags[t] || [0, 0]; tags[t][1]++; if (x.ok) tags[t][0]++; });
@@ -1721,6 +1761,7 @@
     const ses = { t: Date.now(), d: today(), u: z.uid, s: u.sub, n, c, h, sc: score, rank, tags, dur: Date.now() - z.start, rv: z.review ? 1 : 0 };
     if (z.essayOnly) ses.es = 1;
     if (isSp) { ses.sp = 1; ses.pt = pt; }
+    if (isLs) { ses.ls = 1; ses.pt = pt; ses.pm = pm; }
     if (u.adv) ses.adv = 1;
     // 経験値：その日はじめてプレイした単元はそのまま、2回目からは半分
     const dk = today(); const pk = dk + '|' + z.uid; const cnt = S.lv.plays[pk] || 0;
@@ -1731,7 +1772,7 @@
     ses.xp = xp; if (cnt) ses.x2 = 1;
     // 応用モードの解放（ふつうのスタディーズで B ランク以上）
     let unlock = false;
-    if (!u.adv && !u.elem && !u.speak && !z.review && !z.essayOnly && ADV_OK.includes(rank) && !S.lv.adv[z.uid]) { S.lv.adv[z.uid] = 1; unlock = true; }
+    if (!u.adv && !u.elem && !oralU(u) && !z.review && !z.essayOnly && ADV_OK.includes(rank) && !S.lv.adv[z.uid]) { S.lv.adv[z.uid] = 1; unlock = true; }
     S.study.sessions.push(ses); if (S.study.sessions.length > 800) S.study.sessions = S.study.sessions.slice(-800);
     save(); beep('done');
     go('result', { ses, items: items.map(x => ({ q: x.q, ok: x.ok, user: x.user })), xp: { xp, cnt, exp0, before, after }, unlock }, { replace: true });
@@ -1750,7 +1791,7 @@
       <section class="card" style="text-align:center">
         <div class="rank-label">RANK</div>
         <div class="rank-wrap"><span class="rank ${s.rank}">${s.rank}</span></div>
-        <p class="score-line"><b style="font-size:22px">${s.sc}</b> 点　<span class="sub">${s.sp ? `得点 ${s.pt} / ${s.n * 3}・合格 ${s.c} / ${s.n}問` : `正解 ${s.c} / ${s.n}`}${s.h ? `・ヒント ${s.h}回` : ''}・${SG.fmtDur(s.dur, true)}</span></p>
+        <p class="score-line"><b style="font-size:22px">${s.sc}</b> 点　<span class="sub">${s.sp ? `得点 ${s.pt} / ${s.n * 3}・合格 ${s.c} / ${s.n}問` : s.ls ? `正解 ${s.pt} / ${s.pm}問` : `正解 ${s.c} / ${s.n}`}${s.h ? `・ヒント ${s.h}回` : ''}・${SG.fmtDur(s.dur, true)}</span></p>
         <div style="margin-top:12px;text-align:left">${fuwa(RANK_MSG[s.rank], RANK_FACE[s.rank])}</div>
       </section>
       ${p.xp ? `<section class="card xp-card"><div class="row between"><b>経験値</b><span class="xp-gain">+${p.xp.xp} EXP</span></div><p class="sub" style="margin:2px 0 8px">ランク${s.rank}${p.xp.cnt ? '・この単元は今日2回目以降なので半分' : '・今日はじめてのプレイ'}</p>${lvBarHtml()}</section>` : ''}
@@ -1761,7 +1802,7 @@
         ${tagList.map(x => `<div class="wa"><span class="nm" title="${esc(x.t)}">${esc(x.t)}</span><div class="bar"><i style="width:${Math.max(x.a, 2)}%;background:${x.a < 50 ? 'var(--ng)' : x.a < 80 ? 'var(--warn)' : 'var(--ok)'}"></i></div><span class="pc">${x.a}%</span></div>`).join('')}
         <p class="sub" style="margin:10px 0 0">${nextRev ? `まちがえた問題は、次にこの単元をプレイするとき最後に<b>復習</b>として1〜3問出るよ（いま ${nextRev}問）。` : '復習が必要な問題はないよ。'}</p>
       </section>
-      ${miss.length ? `<section class="card"><h2>${ICON.refresh}まちがえた問題</h2>${miss.map(x => `<div class="miss"><div class="q">${x.q.w === 'speak' ? `No.${x.q.no} ${esc(x.q.title)}：<span class="en">${esc(x.q.ask || x.q.task || '')}</span>` : `${esc(SG.plain(x.q.q).replace(/\n/g, ' ').slice(0, 80))}${SG.plain(x.q.q).length > 80 ? '…' : ''}`}</div><div class="a">${x.q.w === 'essay' || x.q.w === 'speak' ? '解答例' : '答え'}：${fmt(withUn(x.q, x.q.a))}</div></div>`).join('')}</section>` : ''}
+      ${miss.length ? `<section class="card"><h2>${ICON.refresh}まちがえた問題</h2>${miss.map(x => `<div class="miss"><div class="q">${x.q.w === 'speak' ? `No.${x.q.no} ${esc(x.q.title)}：<span class="en">${esc(x.q.ask || x.q.task || '')}</span>` : x.q.w === 'listen' ? `No.${x.q.no} ${esc(x.q.title)}（${esc(x.q.tag)}）` : `${esc(SG.plain(x.q.q).replace(/\n/g, ' ').slice(0, 80))}${SG.plain(x.q.q).length > 80 ? '…' : ''}`}</div><div class="a">${x.q.w === 'essay' || x.q.w === 'speak' ? '解答例' : '答え'}：${fmt(withUn(x.q, x.q.a))}</div></div>`).join('')}</section>` : ''}
       <div class="grid2">
         <button class="btn primary" data-act="again">${ICON.refresh}もう一度</button>
         ${u.und ? `<button class="btn" data-act="und">${ICON.eye}解説を見る</button>` : `<button class="btn" data-act="toWeak">${ICON.chart}苦手を見る</button>`}
