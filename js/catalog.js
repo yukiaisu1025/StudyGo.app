@@ -52,7 +52,7 @@
     U('e3-subj', 'en', 3, '仮定法', 100),
     U('e3-indq', 'en', 3, '間接疑問文', 100),
     U('e-nyushi', 'en', 9, '高校入試（自由英作文つき）', 230, { nyushi: true, short: '高校入試', essay: true }),
-    U('e-listen', 'en', 9, 'リスニングテスト', 10, { short: 'リスニング', listen: true }), // js/data/listening.js（10題・13問）
+    U('e-listen', 'en', 9, 'リスニングテスト', 20, { short: 'リスニング', listen: true, nq: 25 }), // js/data/listening.js（20題・25問）
     U('e-speak', 'en', 9, 'スピーキングテスト', 10, { short: 'スピーキング', speak: true }), // js/data/speaking.js
 
     // 理科（field: 物理・化学・生物・地学）

@@ -1473,7 +1473,13 @@ textarea.input.spk-in { min-height: 84px; resize: vertical; font-family: ui-sans
 .fig-svg .spk-mi { font-size: 12px; font-weight: 700; }
 .fig-svg .spk-dot { stroke: var(--tx3); stroke-width: 1.2; stroke-dasharray: 1.5 3; }
 /* ================= リスニングテスト ================= */
-.lsn-pre { margin: -4px 2px 0; }
+.lsn-pre { display: flex; gap: 6px; align-items: flex-start; margin: -2px 2px 0; line-height: 1.6; }
+.lsn-pre .ic { flex: none; width: 16px; height: 16px; margin-top: 3px; color: var(--ac2); }
+.lsn-qh { margin: 4px 0 -2px; }
+.lsn-fq { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 4px; }
+.lsn-fq span { font-size: 11.5px; font-weight: 800; color: var(--ac2); }
+.lsn-fq b.en { font-family: ui-sans-serif, system-ui, var(--font); font-size: 15px; }
+:root[data-sgt="light"] .lsn-fq span, :root[data-sgt="pink"] .lsn-fq span { color: var(--ac); }
 .lsn-q { display: grid; gap: 8px; }
 .lsn-chs { display: grid; gap: 8px; }
 .lsn-chs.pic { grid-template-columns: 1fr 1fr; }
@@ -1524,3 +1530,8 @@ textarea.input.spk-in { min-height: 84px; resize: vertical; font-family: ui-sans
 .fig-svg .lsn-arw { fill: none; stroke: var(--ng); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .fig-svg .lsn-tl { stroke: var(--tx2); stroke-width: 1.2; }
 .fig-svg .lsn-big { font-size: 16px; font-weight: 800; }
+.fig-svg .lsn-cat { fill: color-mix(in srgb, var(--tx) 78%, var(--bg)); }
+.fig-svg .lsn-cat .lsn-tail { fill: none; stroke: color-mix(in srgb, var(--tx) 78%, var(--bg)); stroke-width: 3; stroke-linecap: round; }
+.fig-svg .lsn-dn { font-size: 12px; font-weight: 800; }
+.fig-svg .lsn-red { fill: var(--ng); }
+.fig-svg .lsn-hd { font-size: 8px; font-weight: 800; fill: var(--ng); }
