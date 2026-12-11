@@ -4,7 +4,14 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
+import android.util.Base64;
+import androidx.core.content.FileProvider;
+import java.io.File;
+import java.io.FileOutputStream;
 import android.os.BatteryManager;
 import android.os.Bundle;
 import android.speech.RecognitionListener;
@@ -40,6 +47,11 @@ import org.json.JSONObject;
 public class StudyGoPlugin extends Plugin {
 
     private String pendingText;
+    private byte[] pendingBytes;
+
+    // インターネットの接続（つながった／切れたを画面に知らせる）
+    private ConnectivityManager.NetworkCallback netCb;
+    private Boolean lastOnline = null;
 
     // 読み上げ（スピーキングテストの音声）
     private TextToSpeech tts;
@@ -74,6 +86,137 @@ public class StudyGoPlugin extends Plugin {
                     }
                 }
             );
+        watchNetwork();
+    }
+
+    // ================= インターネットの接続 =================
+    // オフラインのときに使えない機能（スタディーズ・苦手・入試・カップルモードなど）の判定に使う
+
+    private boolean isOnline() {
+        ConnectivityManager cm = (ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm == null) return true;
+        Network n = cm.getActiveNetwork();
+        if (n == null) return false;
+        NetworkCapabilities c = cm.getNetworkCapabilities(n);
+        return c != null && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+    }
+
+    private void tellNet() {
+        boolean on = isOnline();
+        if (lastOnline != null && lastOnline == on) return;
+        lastOnline = on;
+        if (getBridge() == null) return;
+        getBridge().eval("window.SG&&SG.app&&SG.app.netChange&&SG.app.netChange(" + on + ")", null);
+    }
+
+    private void watchNetwork() {
+        ConnectivityManager cm = (ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm == null) return;
+        netCb = new ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onAvailable(Network network) { tellNet(); }
+
+            @Override
+            public void onLost(Network network) { tellNet(); }
+
+            @Override
+            public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) { tellNet(); }
+        };
+        try {
+            cm.registerDefaultNetworkCallback(netCb);
+        } catch (Exception e) {
+            netCb = null;
+        }
+    }
+
+    /** いまインターネットにつながっているか。{online:true/false} */
+    @PluginMethod
+    public void net(PluginCall call) {
+        boolean on = isOnline();
+        lastOnline = on;
+        JSObject r = new JSObject();
+        r.put("online", on);
+        call.resolve(r);
+    }
+
+    // ================= 記録カードの画像 =================
+
+    /** 画像（PNG・base64）を、保存する場所をえらんで保存する。 */
+    @PluginMethod
+    public void saveImage(PluginCall call) {
+        byte[] bytes;
+        try {
+            bytes = Base64.decode(call.getString("data", ""), Base64.DEFAULT);
+        } catch (Exception e) {
+            call.reject("bad data");
+            return;
+        }
+        if (bytes == null || bytes.length == 0) {
+            call.reject("no data");
+            return;
+        }
+        pendingBytes = bytes;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("image/png");
+        intent.putExtra(Intent.EXTRA_TITLE, call.getString("name", "studygo-record.png"));
+        startActivityForResult(call, intent, "saveImageResult");
+    }
+
+    @ActivityCallback
+    private void saveImageResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        byte[] bytes = pendingBytes;
+        pendingBytes = null;
+        Intent data = result.getData();
+        JSObject r = new JSObject();
+        if (result.getResultCode() != Activity.RESULT_OK || data == null || data.getData() == null || bytes == null) {
+            r.put("saved", false);
+            call.resolve(r);
+            return;
+        }
+        try (OutputStream os = getContext().getContentResolver().openOutputStream(data.getData(), "wt")) {
+            if (os == null) throw new java.io.IOException("no stream");
+            os.write(bytes);
+            r.put("saved", true);
+            call.resolve(r);
+        } catch (Exception e) {
+            call.reject("write failed", e);
+        }
+    }
+
+    /** 画像（PNG・base64）をほかのアプリにシェアする（LINE・インスタなど）。 */
+    @PluginMethod
+    public void shareImage(PluginCall call) {
+        try {
+            byte[] bytes = Base64.decode(call.getString("data", ""), Base64.DEFAULT);
+            if (bytes == null || bytes.length == 0) {
+                call.reject("no data");
+                return;
+            }
+            File dir = new File(getContext().getCacheDir(), "share");
+            if (!dir.exists() && !dir.mkdirs()) throw new java.io.IOException("no dir");
+            String name = call.getString("name", "studygo-record.png").replaceAll("[^A-Za-z0-9._-]", "_");
+            File f = new File(dir, name);
+            try (FileOutputStream os = new FileOutputStream(f)) {
+                os.write(bytes);
+            }
+            Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", f);
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("image/png");
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            String text = call.getString("text");
+            if (text != null && !text.isEmpty()) send.putExtra(Intent.EXTRA_TEXT, text);
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent chooser = Intent.createChooser(send, "記録カードをシェア");
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getActivity().startActivity(chooser);
+            JSObject r = new JSObject();
+            r.put("shared", true);
+            call.resolve(r);
+        } catch (Exception e) {
+            call.reject("share failed", e);
+        }
     }
 
     // アプリが裏へ回った／もどったことを画面に知らせる（テスト中にアプリを離れたかどうかの判定に使う）
@@ -89,6 +232,15 @@ public class StudyGoPlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        if (netCb != null) {
+            try {
+                ConnectivityManager cm = (ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+                if (cm != null) cm.unregisterNetworkCallback(netCb);
+            } catch (Exception e) {
+                // ignore
+            }
+            netCb = null;
+        }
         if (tts != null) {
             tts.shutdown();
             tts = null;
@@ -103,6 +255,7 @@ public class StudyGoPlugin extends Plugin {
     @Override
     protected void handleOnResume() {
         tellPaused(false);
+        tellNet();
     }
 
     private void tellPaused(boolean paused) {

@@ -3,10 +3,13 @@
   'use strict';
   const esc = SG.esc, fmt = SG.fmt, R = SG.rnd;
   const app = document.getElementById('app');
-  const VERSION = '1.0.1.5';
+  const VERSION = '1.2.0';
   // Android アプリ（Capacitor）の中で動いているとき。アプリ専用の機能は nat() で呼ぶ
   const NATIVE = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform() && typeof window.Capacitor.nativePromise === 'function');
   const nat = (plugin, method, opt) => window.Capacitor.nativePromise(plugin, method, opt || {});
+  // インターネットにつながっているか（アプリでは端末の知らせ、ブラウザでは navigator.onLine）
+  let netOn = navigator.onLine !== false, netNat = false;
+  function online() { return netOn; }
 
   // ================= icons =================
   const sv = (d, cls) => `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -44,7 +47,12 @@
     bat: sv('<rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2M6 10v4M9.5 10v4M13 10v4"/>'),
     mic: sv('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/>'),
     vol: sv('<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>'),
-    alert: sv('<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>')
+    alert: sv('<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>'),
+    moon: sv('<path d="M20.5 13.2A8.5 8.5 0 1 1 10.8 3.5a6.6 6.6 0 0 0 9.7 9.7z"/>'),
+    heart: sv('<path d="M12 20.5s-7.5-4.6-9.2-9.3C1.6 7.9 3.7 4.5 7.1 4.5c2 0 3.6 1.1 4.9 2.9 1.3-1.8 2.9-2.9 4.9-2.9 3.4 0 5.5 3.4 4.3 6.7-1.7 4.7-9.2 9.3-9.2 9.3z"/>'),
+    share: sv('<path d="M4 13v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/><path d="m16 7-4-4-4 4M12 3v12"/>'),
+    down: sv('<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>'),
+    wifiOff: sv('<path d="m3 3 18 18"/><path d="M8.6 16.4a5 5 0 0 1 6.8 0"/><path d="M5 12.6a10 10 0 0 1 4.6-2.4M14.8 10.3A10 10 0 0 1 19 12.6"/><path d="M1.8 8.8a15 15 0 0 1 4.1-2.5M10.6 4.6A15 15 0 0 1 22.2 8.8"/><path d="M12 20h.01"/>')
   };
 
   // ================= state =================
@@ -53,7 +61,8 @@
     settings: { theme: 'blue', sound: true },
     ui: { sub: 'ma', grade: null, weakSub: 'all' },
     study: { wrong: {}, seen: {}, sessions: [], tagStats: {} },
-    timer: { log: {}, active: null, target: 60, loc: 'home', sessions: [] },
+    timer: { log: {}, active: null, target: 60, loc: 'home', sessions: [], night: false, cp: false },
+    couple: { intro: false, p: null },
     schedule: { slots: [] },
     lv: { exp: 0, days: 0, last: '', plays: {}, adv: {} },
     prof: { icon: 'f:normal', img: '', ring: 'none', deco: 'none', phrase: 'よろしくね！', emb: [], cover: 'none', cvImg: '' },
@@ -269,6 +278,7 @@
   }
   function leaveAccount() {
     if (!me) return;
+    ncHide();
     if (T.a && T.a.running) T.pause(false);
     save(); SG.store.flush();
     // クラウドへの未保存分は、いまのデータのまま送る
@@ -960,31 +970,50 @@
   let barStyle = '';
 
   // ================= timer engine =================
+  // 徹夜モード：朝5時までに始めた勉強は前の日の記録にする。1時間ごとに「起きてる？」の確認
+  const NIGHT_H = 5;
+  const nightDay = () => SG.dayKey(new Date(Date.now() - NIGHT_H * 3600000));
+  const NC_EVERY = 3600000, NC_WAIT = 300000; // 確認は1時間ごと・5分以内に答える
   const T = {
     get a() { return S.timer.active; },
     elapsed() { const a = this.a; if (!a) return 0; return a.acc + (a.running ? Math.max(0, Date.now() - a.start) : 0); },
     dayTotal(k, withRun) { const l = S.timer.log[k]; let t = l ? l.total : 0; if (withRun !== false && this.a && this.a.day === k) t += this.elapsed(); return t; },
     dayLoc(k, loc) { const l = S.timer.log[k]; let t = l && l.loc ? (l.loc[loc] || 0) : 0; if (this.a && this.a.day === k && this.a.loc === loc) t += this.elapsed(); return t; },
+    // カップルモードで測った時間（グラフのピンクの部分）
+    dayCp(k) { const l = S.timer.log[k]; let t = l && l.cp ? l.cp : 0; if (this.a && this.a.day === k && this.a.cp) t += this.elapsed(); return t; },
     start(loc) {
       const a = this.a;
       if (a) { if (!a.running) { a.start = Date.now(); a.running = true; a.auto = false; } }
-      else S.timer.active = { day: today(), loc, acc: 0, start: Date.now(), began: Date.now(), running: true, auto: false, tick: Date.now() };
-      save();
+      else {
+        const night = !!S.timer.night, cp = !!(S.timer.cp && cpReady() && online());
+        const o = { day: night ? nightDay() : today(), loc, acc: 0, start: Date.now(), began: Date.now(), running: true, auto: false, tick: Date.now() };
+        if (night) { o.night = 1; o.nc = NC_EVERY; }
+        if (cp) { o.cp = 1; o.pn = S.couple.p.name; }
+        S.timer.active = o;
+      }
+      save(); glowSync();
     },
-    pause(auto) { const a = this.a; if (!a || !a.running) return; a.acc += Math.max(0, Date.now() - a.start); a.running = false; a.auto = !!auto; a.tick = Date.now(); save(); },
-    resume() { const a = this.a; if (!a || a.running) return; a.start = Date.now(); a.running = true; a.auto = false; a.tick = Date.now(); save(); },
+    pause(auto) { const a = this.a; if (!a || !a.running) return; a.acc += Math.max(0, Date.now() - a.start); a.running = false; a.auto = !!auto; a.tick = Date.now(); save(); glowSync(); },
+    resume() { const a = this.a; if (!a || a.running) return; a.start = Date.now(); a.running = true; a.auto = false; a.tick = Date.now(); save(); glowSync(); },
     finish() {
       const a = this.a; if (!a) return 0;
       const ms = this.elapsed();
+      let rec = null;
       if (ms >= 1000) {
         const l = S.timer.log[a.day] || (S.timer.log[a.day] = { total: 0, loc: {} });
         l.total += ms; l.loc[a.loc] = (l.loc[a.loc] || 0) + ms;
-        S.timer.sessions.push({ d: a.day, loc: a.loc, ms, s: a.began, e: Date.now() });
+        if (a.cp) l.cp = (l.cp || 0) + ms;
+        rec = { d: a.day, loc: a.loc, ms, s: a.began, e: a.endAt || Date.now() };
+        if (a.night) rec.n = 1;
+        if (a.cp) { rec.cp = 1; rec.pn = a.pn || (S.couple.p && S.couple.p.name) || ''; }
+        S.timer.sessions.push(rec);
         if (S.timer.sessions.length > 300) S.timer.sessions = S.timer.sessions.slice(-300);
       }
-      S.timer.active = null; save();
+      S.timer.active = null; save(); glowSync(); ncHide();
+      this.last = rec;
       return ms;
     },
+    last: null,
     firstDay() { const ks = Object.keys(S.timer.log).filter(k => S.timer.log[k].total > 0).sort(); const a = this.a; if (a && (!ks.length || a.day < ks[0])) return a.day; return ks[0] || null; },
     // 直近5日（今日をのぞく・記録のない日は0分）の平均。記録開始から1日以上たつと計算される
     avg(nDays) {
@@ -1012,11 +1041,13 @@
   function onShow() {
     if (!me) return;
     checkLogin();
+    if (nightTick()) return; // 徹夜モードの確認の時間が切れていたら、そこで記録を止める
     const a = T.a; if (!a || a.running || !a.auto) return;
-    if (a.day !== today()) {
+    if (a.day !== (a.night ? nightDay() : today())) {
       const ms = T.finish();
       toast(`日付が変わったので ${SG.fmtDur(ms)} を ${md(a.day)} の記録にしたよ`);
-    } else { T.resume(); toast('おかえり！タイマーを再開したよ'); }
+    } else if (a.cp && !online()) { toast('オフラインなので、カップルモードのタイマーは止めたままだよ'); }
+    else { T.resume(); toast('おかえり！タイマーを再開したよ'); }
     render();
   }
   // アプリが見えなくなった／もどってきた（ブラウザの visibilitychange と、Android アプリからの知らせの両方で呼ばれる）
@@ -1040,11 +1071,59 @@
     a.acc += Math.max(0, (a.tick || a.start) - a.start); a.running = false; a.auto = true; save();
   }
   setInterval(() => {
+    if (me && T.a && T.a.night) nightTick();
     const a = T.a; if (!a || !a.running) return;
     a.tick = Date.now();
     if (Date.now() - lastSave > 5000) { lastSave = Date.now(); save(); }
     updateTimerDom();
   }, 1000);
+
+  // ---------- 徹夜モードの「起きてる？」確認 ----------
+  let ncClose = null;
+  function ncHide() { if (ncClose) { const c = ncClose; ncClose = null; c(); } }
+  // 確認を出す・時間切れなら記録を止める（止めたら true）
+  function nightTick() {
+    const a = T.a; if (!me || !a || !a.night) return false;
+    if (a.ask) {
+      if (Date.now() - a.ask >= NC_WAIT) { nightFail(); return true; }
+      if (!ncClose && !appBg()) ncShow();
+      const left = NC_WAIT - (Date.now() - a.ask);
+      document.querySelectorAll('[data-nc="left"]').forEach(n => { n.textContent = exClock(left); });
+      document.querySelectorAll('[data-nc="bar"]').forEach(n => { n.style.width = (left / NC_WAIT * 100).toFixed(1) + '%'; });
+      return false;
+    }
+    if (a.running && T.elapsed() >= a.nc) {
+      // 確認は「1時間たったとき」に出たことにする（パソコンがスリープしていたときなども、そこから5分）
+      a.ask = Date.now() - Math.max(0, T.elapsed() - a.nc); a.askEl = a.nc; save();
+      if (Date.now() - a.ask >= NC_WAIT) { nightFail(); return true; }
+      beep('start'); vibrate([200, 120, 200]); if (!appBg()) ncShow();
+    }
+    return false;
+  }
+  function ncShow() {
+    const a = T.a; if (!a || !a.ask || ncClose) return;
+    const left = Math.max(0, NC_WAIT - (Date.now() - a.ask));
+    ncClose = modal({
+      title: '起きてる？', dismiss: false,
+      body: `<div class="nc-box">${fuwa(`徹夜モードの確認だよ…${SG.fmtDur(a.askEl)}がんばったね…起きていたら、下のボタンをおしてね…`, 'sleepy', 'sm')}
+        <div class="nc-left"><span>のこり</span><b data-nc="left">${exClock(left)}</b></div><div class="bar nc-bar"><i data-nc="bar" style="width:${(left / NC_WAIT * 100).toFixed(1)}%"></i></div>
+        <p class="sub" style="margin:8px 0 0">5分以内におさないと、記録はここで中断されるよ（ここまでの ${SG.fmtDur(a.askEl)} は記録されます）</p></div>`,
+      buttons: [{ label: `${ICON.check}起きています`, cls: 'primary', act: () => { ncClose = null; const b = T.a; if (!b || !b.ask) return; b.ask = null; b.nc = (b.askEl || b.nc) + NC_EVERY; delete b.askEl; save(); beep('ok'); toast('えらい！次の確認は1時間後だよ'); render(); } },
+        { label: 'ここで終わる', act: () => { ncClose = null; const b = T.a; if (b) { b.ask = null; delete b.askEl; } stopNow(); } }]
+    });
+  }
+  // 時間切れ：確認が出たところまでを記録して止める
+  function nightFail() {
+    const a = T.a; if (!a || !a.ask) return;
+    a.acc = Math.min(a.askEl || 0, T.elapsed()); a.running = false; a.endAt = a.ask; a.ask = null; delete a.askEl;
+    const day = a.day; const ms = T.finish(); const rec = T.last;
+    beep('ng');
+    modal({ title: '記録を中断したよ', dismiss: false,
+      body: fuwa(`5分以内に「起きています」がおされなかったので、記録をそこで止めたよ…。${ms >= 1000 ? `${SG.fmtDur(ms)}は ${md(day)} の記録になったよ…` : ''}つかれていたら、ゆっくり休んでね…`, 'sleepy'),
+      buttons: (rec ? [{ label: '記録カード', act: () => { setTimeout(() => recordCard(rec), 260); } }] : []).concat([{ label: 'OK', cls: 'primary' }]) });
+    render();
+  }
+  const vibrate = p => { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) { /* ignore */ } };
 
   function updateTimerDom() {
     const el = T.elapsed();
@@ -1053,6 +1132,8 @@
     const ring = document.querySelector('[data-t="ring"]');
     if (ring) { const p = ringPct(); ring.style.strokeDashoffset = String(RING_C * (1 - p)); ring.classList.toggle('done', isTargetDone()); }
     const tp = document.querySelector('[data-t="tpct"]'); if (tp) tp.textContent = targetLine();
+    const rt = document.querySelector('[data-t="rtot"]'); if (rt) rt.textContent = SG.fmtDur(T.dayTotal(recDay()));
+    const nc = document.querySelector('[data-t="nc"]'); if (nc) nc.textContent = ncLine();
   }
 
   // 以前の記録から応用モードの解放を引きつぐ
@@ -1113,6 +1194,7 @@
     if (updPending && TABS.includes(name) && updReload(name)) return;
     if (examOn() && cur.name === 'examRun' && name !== 'examResult' && !opt.force) return; // テスト中はほかの画面に移れない
     if (quiz && !quiz.done && cur.name === 'quiz' && name !== 'quiz' && name !== 'result' && !opt.force) { confirmQuit(() => go(name, p, Object.assign({}, opt, { force: true }))); return; }
+    if (me && !online() && NET_SCR[name] && !TABS.includes(name)) { offlineModal(NET_SCR[name]); return; } // タブ（苦手・入試）はオフラインの画面を出す
     if (name !== 'quiz' && cur.name === 'quiz' && quiz && !quiz.done) quiz = null;
     if (TABS.includes(name) && !opt.keep) hist = [];
     else if (!opt.replace) hist.push(cur);
@@ -1135,7 +1217,7 @@
   function back() { const prev = hist.pop(); if (!prev) { go('home'); return; } if (cur.name === 'quiz' && quiz && !quiz.done) { hist.push(prev); confirmQuit(() => { quiz = null; hist.pop(); cur = prev; navHint = 'pop'; render(); }); return; } cur = prev; navHint = 'pop'; render(); window.scrollTo(0, 0); }
 
   const NAV = [['home', 'ホーム', 'home'], ['study', '勉強', 'book'], ['timer', 'タイマー', 'timer'], ['schedule', 'スケジュール', 'cal'], ['weak', '苦手', 'chart']];
-  const tabOf = n => ({ understand: 'study', quiz: 'study', result: 'study', weakUnit: 'weak', profile: 'home', examIntro: 'exam', examSchool: 'exam', examWarn: 'exam', examRun: 'exam', examResult: 'exam', goWarn: 'exam', goNext: 'exam', goResult: 'exam' }[n] || n);
+  const tabOf = n => ({ couple: 'timer', coupleIntro: 'timer', understand: 'study', quiz: 'study', result: 'study', weakUnit: 'weak', profile: 'home', examIntro: 'exam', examSchool: 'exam', examWarn: 'exam', examRun: 'exam', examResult: 'exam', goWarn: 'exam', goNext: 'exam', goResult: 'exam' }[n] || n);
   // 「入試」タブは中学3年生だけに出す
   const navList = () => (isG3() ? NAV.slice(0, 2).concat([['exam', '入試', 'exam']], NAV.slice(2)) : NAV);
   function navHtml() {
@@ -1160,10 +1242,11 @@
     else if ((!S.tutorialDone || !S.profile) && cur.name !== 'tutorial' && cur.name !== 'title' && cur.name !== 'terms') cur = { name: 'tutorial', p: {} };
     else if (examOn() && cur.name !== 'examRun') cur = { name: 'examRun', p: {} };
     if (spk.mode !== 'idle' && (cur.name !== 'quiz' || !quiz || quiz.items[quiz.i] !== spk.it)) spkStop();
-    const scr = SCREENS[cur.name] || SCREENS.home;
+    glowSync();
+    const scr = me && !online() && NET_SCR[cur.name] ? offlineScr : SCREENS[cur.name] || SCREENS.home;
     H = {};
     Object.keys(CH).forEach(k => { delete CH[k]; });
-    const out = scr(cur.p);
+    const out = scr === offlineScr ? offlineScr(cur.name) : scr(cur.p);
     // どんな動きにするか（画面がかわったとき・問題がかわったとき）
     const prevName = lastScr, hint = navHint; navHint = null;
     const qi = cur.name === 'quiz' && quiz ? quiz.i : null, qd = !!(quiz && quiz.done), prevQi = lastQi;
@@ -1351,14 +1434,15 @@
     const homeT = T.dayLoc(today(), 'home');
     const a = T.a;
     const bigStart = a
-      ? `<button class="big-btn on ${a.running ? '' : 'paused'}" data-act="nav" data-to="timer" aria-label="タイマーを開く"><span class="big-ring" aria-hidden="true"></span>${ICON.timer}<b class="big-time" data-t="el">${SG.fmtClock(T.elapsed())}</b><span>${LOC[a.loc].name}で${a.running ? '勉強中' : '一時停止中'}</span><small>タップでタイマーを開く</small></button>`
-      : `<button class="big-btn" data-act="bigStart"><span class="big-ring" aria-hidden="true"></span>${ICON.play}<b>勉強タイマーを<br>始める</b><span>${LOC[S.timer.loc].name}で勉強する</span></button>`;
+      ? `<button class="big-btn on ${a.running ? '' : 'paused'}${a.cp ? ' cp' : ''}" data-act="nav" data-to="timer" aria-label="タイマーを開く"><span class="big-ring" aria-hidden="true"></span>${ICON.timer}<b class="big-time" data-t="el">${SG.fmtClock(T.elapsed())}</b><span>${a.cp ? `${esc(a.pn || '')}さんと` : LOC[a.loc].name + 'で'}${a.running ? '勉強中' : '一時停止中'}${a.night ? '（徹夜）' : ''}</span><small>タップでタイマーを開く</small></button>`
+      : `<button class="big-btn${S.timer.cp && cpReady() && online() ? ' cp' : ''}" data-act="bigStart"><span class="big-ring" aria-hidden="true"></span>${ICON.play}<b>勉強タイマーを<br>始める</b><span>${LOC[S.timer.loc].name}で勉強する${S.timer.night ? '・徹夜モード' : ''}${S.timer.cp && cpReady() && online() ? `・${esc(S.couple.p.name)}さんと` : ''}</span></button>`;
     const locSeg = a ? '' : `<div class="seg loc-seg mini" role="radiogroup" aria-label="勉強する場所">${LOCS.map(l => `<button role="radio" aria-checked="${S.timer.loc === l.id}" class="${S.timer.loc === l.id ? 'on ac' : ''}" data-act="hloc" data-v="${l.id}">${ICON[l.icon]}${l.name}</button>`).join('')}</div>`;
     const body = `
       <div class="home-greet">${fuwa(`${p.name}、${g}`, face, 'sm')}</div>
       <section class="big-start" aria-label="勉強タイマー">
         ${bigStart}
         ${locSeg}
+        ${a ? '' : modeChips(null)}
       </section>
       <section class="card hero">
         <div class="stat-row" style="margin-top:0">
@@ -1383,7 +1467,9 @@
       h: {
         weakUnit(b) { go('weakUnit', { u: b.dataset.u }); },
         hloc(b) { S.timer.loc = b.dataset.v; save(); beep('tap'); render(); },
-        bigStart() { T.start(S.timer.loc); beep('start'); toast(`${LOC[S.timer.loc].name}での勉強をスタート！`); go('timer'); }
+        tnight() { if (!T.a) nightToggle(); },
+        tcp() { if (!T.a) cpToggle(); },
+        bigStart() { timerStart(true); }
       }
     };
   }
@@ -1397,6 +1483,7 @@
     const units = SG.UNITS.filter(u => u.sub === sub && (grade === 'all' || u.grade === grade || (u.grade === 0 && grade !== 9 && grade !== 7)));
     const subName = s => (s.id === 'ma' && grade === 7 ? '算数' : s.name);
     const body = `
+      ${online() ? '' : `<p class="off-banner">${ICON.wifiOff}<span>オフラインのため、アンダースタンドとスタディーズは使えないよ</span></p>`}
       <div class="seg subj-tabs" role="tablist">${SG.SUBJECTS.map(s => `<button role="tab" aria-selected="${s.id === sub}" class="${s.id === sub ? 'on ac' : ''}" data-act="sub" data-v="${s.id}">${subName(s)}</button>`).join('')}</div>
       <div class="chips" role="tablist">${G.map(([v, l]) => `<button class="chip ${String(grade) === String(v) ? 'on' : ''}" data-act="grade" data-v="${v}">${l}${v === 7 ? '<small class="beta">Beta</small>' : ''}</button>`).join('')}</div>
       ${grade === 7 ? '<p class="sub" style="margin:4px 2px 10px">小学生（Beta）：小学3〜6年生の基礎の問題だよ。応用モードはまだないよ。</p>' : ''}
@@ -1521,6 +1608,7 @@
   }
   function startQuiz(uid, reviewOnly, opt) {
     opt = opt || {};
+    if (!online()) { offlineModal('スタディーズ'); return; }
     const u = SG.UNIT[uid]; const bank = SG.bank(uid);
     const wrong = wrongOf(uid);
     let main = [], rev = [];
@@ -2039,15 +2127,26 @@
     const n = o.values.length; const maxV = Math.max(30 * 60000, ...o.values, o.avg || 0) * 1.1;
     const bw = iw / n; const Y = v => pt + ih - v / maxV * ih;
     let b = `<line class="grid" x1="${pl}" x2="${W - pr}" y1="${pt + ih}" y2="${pt + ih}"/>`;
+    // 上の角だけ丸い棒（y0：下・y1：上）
+    const bar = (x, w, y0, y1, fill, round) => { const h = y0 - y1; if (h <= 0.5) return ''; const r = round ? Math.min(4, h) : 0; return `<path class="barr" d="M${x},${y0}V${y1 + r}Q${x},${y1} ${x + r},${y1}H${x + w - r}Q${x + w},${y1} ${x + w},${y1 + r}V${y0}Z" style="fill:${fill}"/>`; };
+    const pink = o.pink || [];
     o.values.forEach((v, i) => {
       const x = pl + i * bw + 5, w = bw - 10, y = Y(v), h = pt + ih - y;
-      if (h > 0.5) b += `<path class="barr" d="M${x},${pt + ih}V${y + Math.min(4, h)}Q${x},${y} ${x + 4},${y}H${x + w - 4}Q${x + w},${y} ${x + w},${y + Math.min(4, h)}V${pt + ih}Z" style="fill:${i === n - 1 ? 'var(--ac)' : 'color-mix(in srgb, var(--ac) 55%, var(--bg4))'}"/>`;
+      const base = i === n - 1 ? 'var(--ac)' : 'color-mix(in srgb, var(--ac) 55%, var(--bg4))';
+      const pv = Math.min(v, pink[i] || 0);
+      if (pv > 0 && h > 0.5) {
+        // カップルモードで測った時間はピンク（ふつうの時間の上につむ。あいだは2pxあける）
+        const yp = Y(v - pv);
+        const cpFill = i === n - 1 ? 'var(--cp)' : 'color-mix(in srgb, var(--cp) 62%, var(--bg4))';
+        if (pt + ih - yp > 2.5) { b += bar(x, w, pt + ih, yp, base, false); b += bar(x, w, yp - 2, y, cpFill, true); } else b += bar(x, w, pt + ih, y, cpFill, true);
+      } else if (h > 0.5) b += bar(x, w, pt + ih, y, base, true);
       b += `<text class="axis-t" x="${x + w / 2}" y="${Hh - 7}" text-anchor="middle">${esc(o.labels[i])}</text>`;
       if (i === n - 1 && v > 0) b += `<text class="dl" x="${x + w / 2}" y="${y - 6}" text-anchor="middle">${esc(SG.fmtDur(v))}</text>`;
     });
     if (o.avg) b += `<line x1="${pl}" x2="${W - pr}" y1="${Y(o.avg)}" y2="${Y(o.avg)}" style="stroke:var(--warn);stroke-width:1.5;stroke-dasharray:5 4"/><text class="axis-t" x="${pl + 2}" y="${Y(o.avg) - 5}" style="fill:var(--warn);font-weight:700">平均 ${esc(SG.fmtDur(o.avg))}</text>`;
     o.values.forEach((v, i) => { b += `<rect class="hit" data-bi="${i}" x="${pl + i * bw}" y="0" width="${bw}" height="${Hh}"/>`; });
-    return `<div class="chart" data-chart="${id}" data-bar="1"><svg viewBox="0 0 ${W} ${Hh}" role="img" aria-label="${esc(o.title || '棒グラフ')}">${b}</svg><div class="tip hidden"></div></div>`;
+    const legend = pink.some(v => v > 0) ? `<div class="legend"><span><i style="background:var(--ac)"></i>ふつう</span><span><i style="background:var(--cp)"></i>カップルモード</span></div>` : '';
+    return `${legend}<div class="chart" data-chart="${id}" data-bar="1"><svg viewBox="0 0 ${W} ${Hh}" role="img" aria-label="${esc(o.title || '棒グラフ')}">${b}</svg><div class="tip hidden"></div></div>`;
   }
   function bindCharts() {
     app.querySelectorAll('[data-chart]').forEach(el => {
@@ -2140,15 +2239,41 @@
   const RING_C = 2 * Math.PI * 108;
   function ringPct() {
     const a = T.a; const loc = a ? a.loc : S.timer.loc;
-    if (loc === 'home' && S.timer.target) return Math.min(1, T.dayLoc(today(), 'home') / (S.timer.target * 60000));
+    if (loc === 'home' && S.timer.target) return Math.min(1, T.dayLoc(recDay(), 'home') / (S.timer.target * 60000));
     return (T.elapsed() % 3600000) / 3600000;
   }
-  const isTargetDone = () => { const a = T.a; const loc = a ? a.loc : S.timer.loc; return loc === 'home' && S.timer.target && T.dayLoc(today(), 'home') >= S.timer.target * 60000; };
+  const isTargetDone = () => { const a = T.a; const loc = a ? a.loc : S.timer.loc; return loc === 'home' && S.timer.target && T.dayLoc(recDay(), 'home') >= S.timer.target * 60000; };
   function targetLine() {
     const a = T.a; const loc = a ? a.loc : S.timer.loc;
     if (loc !== 'home' || !S.timer.target) return '';
-    const left = S.timer.target * 60000 - T.dayLoc(today(), 'home');
-    return left > 0 ? `目標まであと ${SG.fmtDur(left + 59999)}` : '今日の目標を達成！';
+    const rd = recDay(); const left = S.timer.target * 60000 - T.dayLoc(rd, 'home');
+    return left > 0 ? `目標まであと ${SG.fmtDur(left + 59999)}` : rd === today() ? '今日の目標を達成！' : `${md(rd)}の目標を達成！`;
+  }
+  // 計測中の記録の日（徹夜モードでは前の日のことがある）
+  const recDay = () => (T.a ? T.a.day : S.timer.night ? nightDay() : today());
+  const dayLbl = k => (k === today() ? '今日' : `${md(k)}`);
+  function ncLine() { const a = T.a; if (!a || !a.night) return ''; if (a.ask) return '「起きてる？」の確認中'; return `次の「起きてる？」の確認まで ${SG.fmtDur(Math.max(0, a.nc - T.elapsed()) + 59999)}`; }
+  // 徹夜モード・カップルモードのスイッチ
+  function modeChips(a) {
+    const cpOn = a ? !!a.cp : !!S.timer.cp && cpReady();
+    const nOn = a ? !!a.night : !!S.timer.night;
+    const off = !online();
+    return `<div class="mode-chips">
+      <button class="mode-chip night ${nOn ? 'on' : ''}" data-act="tnight" aria-pressed="${nOn}" ${a ? 'disabled' : ''}>${ICON.moon}<span><b>徹夜モード</b><small>${nOn ? 'オン' : 'オフ'}</small></span></button>
+      <button class="mode-chip cp ${cpOn && !off ? 'on' : ''}" data-act="tcp" aria-pressed="${cpOn && !off}" ${a ? 'disabled' : ''}>${ICON.heart}<span><b>カップルモード</b><small>${off ? 'オフライン' : cpOn ? 'オン' : 'オフ'}</small></span></button>
+    </div>`;
+  }
+  // カップルモードの2人（タイマーの上）
+  function cpDuo(a) {
+    const p = S.couple.p; if (!p) return '';
+    const me2 = S.profile || {};
+    const run = a && a.cp && a.running;
+    return `<button class="cp-duo ${run ? 'run' : ''}" data-act="nav" data-to="couple" aria-label="カップルモードの設定">
+      <span class="cp-av">${avatarHtml({ size: 46, noDeco: true })}<b>${esc(me2.name || '')}</b></span>
+      <span class="cp-heart">${ICON.heart}</span>
+      <span class="cp-av">${cpAvatar(46)}<b>${esc(p.name)}</b></span>
+      <small>${run ? 'いっしょに勉強中' : a && a.cp ? '一時停止中' : 'カップルモード'}</small>
+    </button>`;
   }
   function timer() {
     const a = T.a; const loc = a ? a.loc : S.timer.loc;
@@ -2156,18 +2281,25 @@
     const av = T.avg(), avA = T.avgAll();
     const days = Array.from({ length: 7 }, (_, k) => SG.addDays(today(), k - 6));
     const vals = days.map(d => T.dayTotal(d));
-    const tips = days.map(d => `<b>${md(d)}（${WD[SG.parseDay(d).getDay()]}）</b>` + `<div class="r">合計 ${SG.fmtDur(T.dayTotal(d))}</div>` + LOCS.map(l => { const v = T.dayLoc(d, l.id); return v ? `<div class="r">${l.name} ${SG.fmtDur(v)}</div>` : ''; }).join(''));
+    const cps = days.map(d => T.dayCp(d));
+    const tips = days.map(d => `<b>${md(d)}（${WD[SG.parseDay(d).getDay()]}）</b>` + `<div class="r">合計 ${SG.fmtDur(T.dayTotal(d))}</div>` + LOCS.map(l => { const v = T.dayLoc(d, l.id); return v ? `<div class="r">${l.name} ${SG.fmtDur(v)}</div>` : ''; }).join('') + (T.dayCp(d) ? `<div class="r"><span class="sdot cp-dot"></span>カップルモード ${SG.fmtDur(T.dayCp(d))}</div>` : ''));
     const logs = S.timer.sessions.slice(-6).reverse();
     const p = S.profile || {};
     const jukuHint = (p.juku === 'tutor') ? '（家庭教師の時間は「家」か「習い事」で記録してね）' : '';
+    const rd = recDay();
+    const cpShow = (a ? a.cp : S.timer.cp && cpReady() && online());
     const body = `
       <section class="card">
+        ${cpShow ? cpDuo(a) : ''}
         <div class="seg loc-seg" role="radiogroup" aria-label="勉強する場所">${LOCS.map(l => `<button role="radio" aria-checked="${loc === l.id}" class="${loc === l.id ? 'on ac' : ''}" data-act="loc" data-v="${l.id}" ${a ? 'disabled' : ''}>${ICON[l.icon]}${l.name}</button>`).join('')}</div>
-        ${a ? '<p class="sub" style="text-align:center;margin:8px 0 0">計測中は場所を変えられないよ</p>' : jukuHint ? `<p class="sub" style="text-align:center;margin:8px 0 0">${jukuHint}</p>` : ''}
+        ${modeChips(a)}
+        ${S.couple.p || S.couple.intro ? `<button class="cp-link" data-act="nav" data-to="couple">${ICON.heart.replace('class="ic"', 'class="ic" style="width:13px;height:13px;vertical-align:-2px;fill:currentColor"')} カップルモードの設定・相手のプロフィール</button>` : ''}
+        ${a ? '<p class="sub" style="text-align:center;margin:8px 0 0">計測中は場所やモードを変えられないよ</p>' : jukuHint ? `<p class="sub" style="text-align:center;margin:8px 0 0">${jukuHint}</p>` : ''}
         <div class="clock">
-          <svg viewBox="0 0 240 240" aria-hidden="true"><circle class="trk" cx="120" cy="120" r="108"/><circle class="prg ${isTargetDone() ? 'done' : ''}" data-t="ring" cx="120" cy="120" r="108" stroke-dasharray="${RING_C}" stroke-dashoffset="${RING_C * (1 - ringPct())}"/></svg>
-          <div class="in"><span class="lbl">${a ? `${LOC[a.loc].name}で勉強中` : 'この回の時間'}</span><span class="big" data-t="el">${SG.fmtClock(T.elapsed())}</span><span class="lbl">今日の合計 <b data-t="today">${SG.fmtDur(T.dayTotal(today()))}</b></span><span class="st">${a ? (running ? '<span class="tag ok">● 計測中</span>' : '<span class="tag warn">一時停止中</span>') : '<span class="tag">停止中</span>'}</span></div>
+          <svg viewBox="0 0 240 240" aria-hidden="true"><circle class="trk" cx="120" cy="120" r="108"/><circle class="prg ${isTargetDone() ? 'done' : ''}${cpShow ? ' cp' : ''}" data-t="ring" cx="120" cy="120" r="108" stroke-dasharray="${RING_C}" stroke-dashoffset="${RING_C * (1 - ringPct())}"/></svg>
+          <div class="in"><span class="lbl">${a ? `${LOC[a.loc].name}で勉強中` : 'この回の時間'}</span><span class="big" data-t="el">${SG.fmtClock(T.elapsed())}</span><span class="lbl">${rd === today() ? '今日' : `${md(rd)}`}の合計 <b data-t="rtot">${SG.fmtDur(T.dayTotal(rd))}</b></span><span class="st">${a ? (running ? '<span class="tag ok">● 計測中</span>' : '<span class="tag warn">一時停止中</span>') : '<span class="tag">停止中</span>'}${(a ? a.night : S.timer.night) ? `<span class="tag night">${ICON.moon}徹夜</span>` : ''}</span></div>
         </div>
+        ${(a ? a.night : S.timer.night) ? `<p class="night-note">${a ? `<span data-t="nc">${ncLine()}</span>` : `${ICON.moon}<span>夜おそく（朝${NIGHT_H}時まで）に始めた勉強は、前の日の記録になるよ。1時間ごとに「起きてる？」の確認が出るよ</span>`}</p>` : ''}
         ${loc === 'home' ? `<div class="target"><button class="icon-btn" data-act="tgt" data-d="-15" aria-label="目標を15分へらす">−</button><div style="text-align:center"><div class="sub">家での目標時間</div><b>${S.timer.target ? SG.fmtDur(S.timer.target * 60000) : 'なし'}</b></div><button class="icon-btn" data-act="tgt" data-d="15" aria-label="目標を15分ふやす">＋</button></div><p class="sub" style="text-align:center;margin:-4px 0 12px" data-t="tpct">${targetLine()}</p>` : `<p class="sub" style="text-align:center;margin:0 0 12px">目標時間は「家」を選んだときだけ設定できるよ</p>`}
         <div class="timer-btns">
           <button class="btn primary" data-act="tstart" ${running ? 'disabled' : ''}>${ICON.play}スタート</button>
@@ -2185,31 +2317,407 @@
       </section>
       <section class="card">
         <h2>${ICON.chart}この7日間</h2>
-        ${barChart({ labels: days.map(d => (d === today() ? '今日' : WD[SG.parseDay(d).getDay()])), values: vals, avg: av, tips, title: 'この7日間の勉強時間' })}
+        ${barChart({ labels: days.map(d => (d === today() ? '今日' : WD[SG.parseDay(d).getDay()])), values: vals, pink: cps, avg: av, tips, title: 'この7日間の勉強時間' })}
       </section>
-      ${logs.length ? `<section class="card"><h2>さいきんの記録</h2>${logs.map(l => `<div class="log-row"><span class="qi" style="color:var(--ac);width:22px;height:22px">${ICON[LOC[l.loc].icon]}</span><span class="grow">${md(l.d)}　${LOC[l.loc].name}</span><b>${SG.fmtDur(l.ms)}</b></div>`).join('')}</section>` : ''}`;
+      ${logs.length ? `<section class="card"><h2>さいきんの記録</h2>${logs.map((l, i) => `<button class="log-row" data-act="rcard" data-i="${S.timer.sessions.length - 1 - i}" aria-label="${md(l.d)}の記録カードを見る"><span class="qi" style="color:${l.cp ? 'var(--cp)' : 'var(--ac)'};width:22px;height:22px">${l.cp ? ICON.heart : ICON[LOC[l.loc].icon]}</span><span class="grow">${md(l.d)}　${LOC[l.loc].name}${l.n ? ` <span class="tag night">${ICON.moon}徹夜</span>` : ''}${l.cp ? ` <span class="tag cp">${esc(l.pn || 'カップル')}と</span>` : ''}</span><b>${SG.fmtDur(l.ms)}</b>${ICON.chev}</button>`).join('')}<p class="sub" style="margin:8px 2px 0">タップすると記録カードが見られるよ</p></section>` : ''}`;
     return {
       html: layout({ title: '勉強タイマー', body }), docTitle: 'タイマー',
       h: {
         loc(b) { if (T.a) return; S.timer.loc = b.dataset.v; save(); render(); },
         tgt(b) { let v = (S.timer.target || 0) + (+b.dataset.d); v = Math.max(0, Math.min(600, v)); S.timer.target = v; save(); render(); },
-        tstart() { T.start(S.timer.loc); beep('start'); toast(`${LOC[S.timer.loc].name}での勉強をスタート！`); render(); },
-        tstop() { tryStop(); }
+        tstart() { timerStart(false); },
+        tstop() { tryStop(); },
+        tnight() { if (T.a) return; nightToggle(); },
+        tcp() { if (T.a) return; cpToggle(); },
+        rcard(b) { const r = S.timer.sessions[+b.dataset.i]; if (r) recordCard(r); }
       },
       after: bindCharts
     };
   }
+  // スタート（ホームの大きなボタンからも）。カップルモードはオンラインのときだけ
+  function timerStart(fromHome) {
+    const a = T.a;
+    const go2 = () => { if (fromHome) go('timer'); else render(); };
+    if (a && !a.running) {
+      if (a.cp && !online()) { offlineModal('カップルモードのタイマー', '再開するには、インターネットにつないでね。ストップすると、ここまでの時間を記録できるよ。'); return; }
+      T.resume(); beep('start'); toast('再開したよ'); go2(); return;
+    }
+    if (a) { go2(); return; }
+    const begin = () => {
+      T.start(S.timer.loc); beep('start');
+      const b = T.a;
+      toast(b.cp ? `${S.couple.p.name}さんといっしょに、勉強スタート！` : b.night ? `徹夜モードでスタート！（${md(b.day)}の記録になるよ）` : `${LOC[S.timer.loc].name}での勉強をスタート！`);
+      go2();
+    };
+    if (S.timer.cp && cpReady() && !online()) {
+      modal({ title: 'オフラインです', body: `${fuwa('インターネットにつながっていないから、カップルモードのタイマーは使えないよ…', 'sad', 'sm')}<p class="sub" style="margin:8px 0 0">ふつうのタイマーなら、このまま始められるよ。</p>`,
+        buttons: [{ label: 'ふつうのタイマーで始める', cls: 'primary', act: begin }, { label: 'やめる' }] });
+      return;
+    }
+    begin();
+  }
+  function nightToggle() {
+    if (S.timer.night) { S.timer.night = false; save(); beep('tap'); toast('徹夜モードをオフにしたよ'); render(); return; }
+    modal({ title: '徹夜モード',
+      body: `${fuwa('夜おそくまでがんばる人のためのモードだよ…でも、記録はきびしいよ…', 'sleepy', 'sm')}
+        <ul class="g-list"><li>朝${NIGHT_H}時までに始めた勉強は、<b>前の日</b>の記録になるよ（例：12/12 の 1:00 → 12/11 の記録）</li><li><b>1時間ごと</b>に「起きてる？」の確認が出るよ</li><li><b>5分以内</b>に「起きています」をおさないと、記録はそこで中断されるよ</li><li>体をこわさないように、むりはしないでね</li></ul>`,
+      buttons: [{ label: `${ICON.moon}オンにする`, cls: 'primary', act: () => { S.timer.night = true; save(); beep('ok'); toast('徹夜モードをオンにしたよ'); render(); } }, { label: 'やめる' }] });
+  }
+  function stopNow() {
+    const ms = T.finish(); const rec = T.last;
+    beep('done'); render();
+    if (ms >= 1000 && rec) recordCard(rec, true); else toast('記録する時間がなかったよ');
+  }
   function tryStop() {
     const a = T.a; if (!a) return;
     const av = T.avg(); const tot = T.dayTotal(a.day);
-    const doStop = () => { const ms = T.finish(); beep('done'); toast(ms >= 1000 ? `${SG.fmtDur(ms)} 記録したよ！おつかれさま` : '記録する時間がなかったよ'); render(); };
     if (av !== null && tot < av && a.day === today()) {
       modal({
         title: 'もう少しがんばる？',
         body: `${fuwa(`今日はまだ平均（${SG.fmtDur(av)}）より少ないよ…あと ${SG.fmtDur(av - tot + 59999)} で平均に届くよ…`, 'panic')}`,
-        buttons: [{ label: '続ける', cls: 'primary', act: () => { toast('その意気だよ！'); } }, { label: 'やめる', cls: 'danger', act: doStop }]
+        buttons: [{ label: '続ける', cls: 'primary', act: () => { toast('その意気だよ！'); } }, { label: 'やめる', cls: 'danger', act: () => { setTimeout(stopNow, 120); } }]
       });
-    } else doStop();
+    } else stopNow();
+  }
+
+  // ================= 記録カード（タイマーの記録をスクショ・画像で保存） =================
+  const WDJ = d => WD[SG.parseDay(d).getDay()];
+  const dateJ = d => { const x = SG.parseDay(d); return `${x.getMonth() + 1}月${x.getDate()}日`; };
+  const clockOf = t => { const d = new Date(t); return `${d.getHours()}:${p2(d.getMinutes())}`; };
+  // 「2時間30分」を数字と単位に分ける（1分より短いときは秒）
+  function durParts(ms) {
+    const t = Math.max(0, Math.floor(ms / 1000)); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60);
+    if (!h && !m) return [[t % 60, '秒']];
+    return (h ? [[h, '時間']] : []).concat(m || !h ? [[m, '分']] : []);
+  }
+  const durTxt = ms => durParts(ms).map(([n, u]) => n + u).join('');
+  // カードの文：n月m日 p時間o分勉強しました（カップルは「〇〇さんと△△さんが」）
+  function recText(r) {
+    const myName = (S.profile && S.profile.name) || '';
+    return (r.cp ? `${dateJ(r.d)} ${myName}さんと${r.pn || '相方'}さんが${durTxt(r.ms)}勉強しました。` : `${dateJ(r.d)} ${durTxt(r.ms)}勉強しました`) + '（Study Go）';
+  }
+  function recordCard(r, fresh) {
+    if (!r) return;
+    const myName = (S.profile && S.profile.name) || '';
+    const cp = !!r.cp; const pn = r.pn || '相方';
+    const meta = [LOC[r.loc] ? LOC[r.loc].name : '', r.s && r.e ? `${clockOf(r.s)}〜${clockOf(r.e)}` : ''].filter(Boolean).join('・');
+    const tot = T.dayTotal(r.d, false);
+    const card = `<div class="rc${cp ? ' cp' : ''}" id="rc-card">
+      <div class="rc-top"><img src="img/icon-192.png" alt="" width="26" height="26"><b>Study Go</b>${r.n ? `<span class="rc-tag">${ICON.moon}徹夜モード</span>` : ''}${cp ? `<span class="rc-tag cp">${ICON.heart}カップルモード</span>` : ''}</div>
+      <div class="rc-av">${cp ? `${avatarHtml({ size: 64, noDeco: true })}<span class="rc-hrt">${ICON.heart}</span>${cpAvatar(64)}` : avatarHtml({ size: 72, noDeco: true })}</div>
+      <p class="rc-date">${dateJ(r.d)}（${WDJ(r.d)}）</p>
+      ${cp ? `<p class="rc-who"><b>${esc(myName)}</b>さんと<b>${esc(pn)}</b>さんが</p>` : ''}
+      <p class="rc-time">${durParts(r.ms).map(([n, u]) => `<b>${n}</b>${u}`).join('')}</p>
+      <p class="rc-msg">勉強しました${cp ? '。' : ''}</p>
+      <p class="rc-meta">${esc(meta)}${tot > r.ms ? `<br>この日の合計 ${SG.fmtDur(tot)}` : ''}</p>
+      <img class="rc-fuwa" src="${faceSrc(cp ? 'love' : r.n ? 'sleepy' : 'sparkle')}" alt="" width="70" height="70">
+    </div>`;
+    const canShare = NATIVE || !!(navigator.share && navigator.canShare);
+    modal({ title: fresh ? 'おつかれさま！' : '記録カード',
+      body: `${card}<p class="sub rc-help">${ICON.spark}この画面をスクショして、記録に残そう</p>`,
+      buttons: [{ label: `${ICON.down}画像で保存`, act: () => { cardSave(r, false); return true; } }].concat(canShare ? [{ label: `${ICON.share}シェア`, act: () => { cardSave(r, true); return true; } }] : []).concat([{ label: 'とじる', cls: 'primary' }]) });
+  }
+  // 画像（1080×1350）を作る
+  const loadImg = src => new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
+  function rrect(x, X, Y, w, h, r) { x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + w, Y, X + w, Y + h, r); x.arcTo(X + w, Y + h, X, Y + h, r); x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath(); }
+  const ringCol = id => { const g = RINGS[id] || RINGS.none; if (g.c) return g.c; const m = /#[0-9a-f]{6}/i.exec(g.g || ''); return m ? m[0] : null; };
+  async function drawAv(x, o, cx, cy, r) {
+    const id = o.icon || 'f:normal'; const k = id.split(':')[0];
+    const rc = ringCol(o.ring);
+    if (rc) { x.beginPath(); x.arc(cx, cy, r + 9, 0, Math.PI * 2); x.fillStyle = rc; x.fill(); }
+    x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fillStyle = '#eef3fb'; x.fill();
+    const im = await loadImg(k === 'c' && o.img ? o.img : faceSrc(iconFace(id)));
+    x.save(); x.beginPath(); x.arc(cx, cy, r - 2, 0, Math.PI * 2); x.clip();
+    if (im) { const s = Math.max((2 * r) / im.width, (2 * r) / im.height); const w = im.width * s, h = im.height * s; x.drawImage(im, cx - w / 2, cy - h / 2, w, h); }
+    if (k === 's' && ACCS[id.slice(2)]) { const acc = await loadImg('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${ACCS[id.slice(2)]}</svg>`)); if (acc) x.drawImage(acc, cx - r, cy - r, 2 * r, 2 * r); }
+    x.restore();
+  }
+  async function cardBlob(r) {
+    const W = 1080, H = 1350; const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+    const F = w => `${w} ${'"Hiragino Maru Gothic ProN","Hiragino Sans","Noto Sans JP","Noto Sans CJK JP","Yu Gothic",Meiryo,sans-serif'}`;
+    const cp = !!r.cp; const ac = (getComputedStyle(document.documentElement).getPropertyValue('--ac') || '#3d8bff').trim() || '#3d8bff';
+    const main = cp ? '#ff4f9a' : ac;
+    const g = x.createLinearGradient(0, 0, W, H);
+    if (cp) { g.addColorStop(0, '#ffc2dc'); g.addColorStop(0.55, '#ff7eb6'); g.addColorStop(1, '#c86bff'); } else { g.addColorStop(0, ac); g.addColorStop(1, '#0d1630'); }
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+    x.fillStyle = 'rgba(255,255,255,.14)'; [[140, 120, 90], [960, 230, 130], [900, 1240, 110], [120, 1180, 70]].forEach(([a, b, rr]) => { x.beginPath(); x.arc(a, b, rr, 0, Math.PI * 2); x.fill(); });
+    const CX = 80, CY = 130, CW = W - 160, CH2 = H - 250;
+    x.save(); x.shadowColor = 'rgba(0,0,0,.25)'; x.shadowBlur = 40; x.shadowOffsetY = 14; rrect(x, CX, CY, CW, CH2, 56); x.fillStyle = '#ffffff'; x.fill(); x.restore();
+    const logo = await loadImg('img/icon-192.png'); if (logo) { x.save(); rrect(x, CX + 48, CY + 44, 64, 64, 16); x.clip(); x.drawImage(logo, CX + 48, CY + 44, 64, 64); x.restore(); }
+    x.fillStyle = '#1b2340'; x.font = F('900 40px'); x.textBaseline = 'middle'; x.textAlign = 'left'; x.fillText('Study Go', CX + 128, CY + 77);
+    const tags = [r.n ? '徹夜モード' : '', cp ? 'カップルモード' : ''].filter(Boolean);
+    let tx = CX + CW - 48; x.font = F('800 30px'); x.textAlign = 'right';
+    tags.reverse().forEach(t => { const w = x.measureText(t).width + 40; rrect(x, tx - w, CY + 54, w, 46, 23); x.fillStyle = t === '徹夜モード' ? '#2b2f6b' : '#ff4f9a'; x.fill(); x.fillStyle = '#fff'; x.fillText(t, tx - 20, CY + 78); tx -= w + 12; });
+    const ay = CY + 280;
+    if (cp) {
+      await drawAv(x, Object.assign({}, S.prof), W / 2 - 150, ay, 100);
+      await drawAv(x, { icon: (S.couple.p && S.couple.p.icon) || 'f:smile', img: (S.couple.p && S.couple.p.img) || '', ring: 'pink' }, W / 2 + 150, ay, 100);
+      x.fillStyle = '#ff4f9a'; x.font = F('900 80px'); x.textAlign = 'center'; x.fillText('♥', W / 2, ay + 6);
+    } else await drawAv(x, Object.assign({}, S.prof), W / 2, ay, 110);
+    const fit = (t, max, size, w) => { let s = size; x.font = F(`${w} ${s}px`); while (x.measureText(t).width > max && s > 24) { s -= 2; x.font = F(`${w} ${s}px`); } };
+    x.textAlign = 'center'; x.fillStyle = '#5b6478';
+    let y = ay + 175; fit(`${dateJ(r.d)}（${WDJ(r.d)}）`, CW - 120, 52, 800); x.fillText(`${dateJ(r.d)}（${WDJ(r.d)}）`, W / 2, y);
+    if (cp) { y += 92; x.fillStyle = '#1b2340'; const t = `${(S.profile && S.profile.name) || ''}さんと${r.pn || '相方'}さんが`; fit(t, CW - 120, 60, 900); x.fillText(t, W / 2, y); }
+    // 時間（数字は大きく）
+    y += cp ? 150 : 170;
+    const parts = durParts(r.ms); let tw = 0; parts.forEach(([n, u]) => { x.font = F('900 170px'); tw += x.measureText(String(n)).width; x.font = F('900 70px'); tw += x.measureText(u).width + 8; });
+    const k = Math.min(1, (CW - 100) / tw); let px = W / 2 - tw * k / 2; x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+    parts.forEach(([n, u]) => { x.fillStyle = main; x.font = F(`900 ${Math.round(170 * k)}px`); x.fillText(String(n), px, y + 50); px += x.measureText(String(n)).width; x.fillStyle = '#1b2340'; x.font = F(`900 ${Math.round(70 * k)}px`); x.fillText(u, px + 4, y + 50); px += x.measureText(u).width + 8 * k; });
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#1b2340'; x.font = F('900 76px'); x.fillText(cp ? '勉強しました。' : '勉強しました', W / 2, y + 150);
+    const meta = [LOC[r.loc] ? LOC[r.loc].name : '', r.s && r.e ? `${clockOf(r.s)}〜${clockOf(r.e)}` : ''].filter(Boolean).join('・');
+    x.fillStyle = '#8a93a6'; x.font = F('700 36px'); x.fillText(meta, W / 2, y + 250);
+    const tot = T.dayTotal(r.d, false); if (tot > r.ms) { x.font = F('800 34px'); x.fillText(`この日の合計 ${SG.fmtDur(tot)}`, W / 2, y + 305); }
+    const fw = await loadImg(faceSrc(cp ? 'love' : r.n ? 'sleepy' : 'sparkle')); if (fw) x.drawImage(fw, CX + CW - 220, CY + CH2 - 220, 190, 190);
+    x.fillStyle = 'rgba(255,255,255,.92)'; x.font = F('800 34px'); x.fillText('Study Go で勉強を記録', W / 2, H - 62);
+    return await new Promise(res => { try { c.toBlob(b => res(b), 'image/png'); } catch (e) { res(null); } });
+  }
+  const blobB64 = b => new Promise(res => { const rd = new FileReader(); rd.onload = () => res(String(rd.result || '').split(',')[1] || ''); rd.onerror = () => res(''); rd.readAsDataURL(b); });
+  let cardBusy = false;
+  async function cardSave(r, share) {
+    if (cardBusy) return; cardBusy = true;
+    try {
+      const b = await cardBlob(r); if (!b) { toast('画像を作れなかったよ。スクショしてね'); return; }
+      const name = `studygo-${r.d}${r.cp ? '-couple' : ''}.png`;
+      if (NATIVE) {
+        const data = await blobB64(b);
+        if (share) { await nat('StudyGo', 'shareImage', { name, data, text: recText(r) }); return; }
+        const res = await nat('StudyGo', 'saveImage', { name, data });
+        toast(res && res.saved ? '画像を保存したよ' : '保存をやめたよ'); return;
+      }
+      const file = typeof File === 'function' ? new File([b], name, { type: 'image/png' }) : null;
+      if (share && file && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], text: recText(r) }); return; }
+      const url = URL.createObjectURL(b); const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      toast('画像を保存したよ（できないときはスクショしてね）');
+    } catch (e) { if (!/abort/i.test(String(e && (e.name || e.message) || ''))) toast('うまくいかなかったよ。スクショしてね'); } finally { cardBusy = false; }
+  }
+
+  // ================= カップルモード =================
+  // 相手のプロフィール（アイコン・名前・志望校・性別）を自分で作って、いっしょにタイマーを測る
+  function cpReady() { return !!(S.couple && S.couple.p && S.couple.p.name); }
+  function cpAvatar(size, noRing) { const p = (S.couple && S.couple.p) || {}; return avatarHtml({ icon: p.icon || 'f:smile', img: p.img || '', size, ring: noRing ? 'none' : 'pink', deco: 'none', label: `${p.name || '相手'}のアイコン` }); }
+  // カップルモードでタイマーが動いているときは、画面のふちをピンクにする
+  var glowEl = null; // eslint-disable-line no-var
+  function glowSync() {
+    const on = !!(me && T.a && T.a.cp && T.a.running);
+    if (!glowEl) { if (!on) return; glowEl = document.createElement('div'); glowEl.className = 'cp-glow'; glowEl.setAttribute('aria-hidden', 'true'); document.body.appendChild(glowEl); }
+    glowEl.classList.toggle('on', on);
+  }
+  function cpToggle() {
+    if (!online()) { offlineModal('カップルモード'); return; }
+    if (S.timer.cp && cpReady()) { S.timer.cp = false; save(); beep('tap'); toast('カップルモードをオフにしたよ'); render(); return; }
+    if (!S.couple.intro) { go('coupleIntro', { on: 1 }); return; }
+    cpTurnOn();
+  }
+  function cpTurnOn() {
+    if (!cpReady()) { partnerForm(true); return; }
+    S.timer.cp = true; save(); beep('ok'); toast(`カップルモードをオンにしたよ（${S.couple.p.name}さんと）`); render();
+  }
+  const cpTotal = () => sum(Object.values(S.timer.log || {}).map(l => (l && +l.cp) || 0)) + (T.a && T.a.cp ? T.elapsed() : 0);
+  function couple() {
+    const p = S.couple.p; const my = S.profile || {};
+    const gl = g => (GENDERS.find(x => x[0] === g) || [0, '—'])[1];
+    const mine = mySchools().filter(Boolean);
+    const cs = S.timer.sessions.filter(x => x.cp);
+    const wk = sum(Array.from({ length: 7 }, (_, k) => T.dayCp(SG.addDays(today(), -k))));
+    const body = `
+      <section class="card cp-hero">
+        <div class="cp-pair">${avatarHtml({ size: 64, noDeco: true })}<span class="cp-heart big">${ICON.heart}</span>${p ? cpAvatar(64) : `<button class="cp-add" data-act="pedit" aria-label="相手のプロフィールを作る">${ICON.plus}</button>`}</div>
+        <p class="cp-names"><b>${esc(my.name || '')}</b> と <b>${p ? esc(p.name) : '？'}</b></p>
+        <div class="kv cp-sw"><span><b>カップルモード</b><small>オンにすると、タイマーを2人で測るよ</small></span><label class="switch"><input type="checkbox" data-in="cpsw" ${S.timer.cp && p ? 'checked' : ''} ${T.a ? 'disabled' : ''} aria-label="カップルモード"><span></span></label></div>
+        ${T.a ? '<p class="sub" style="margin:6px 2px 0">タイマーの計測中は切りかえられないよ</p>' : ''}
+      </section>
+      <div class="sec-title">相手のプロフィール</div>
+      <section class="card tight">
+        ${p ? `<div class="row" style="gap:12px">${cpAvatar(52)}<div class="grow"><b style="font-size:17px">${esc(p.name)}</b><div class="sub">${gl(p.gender)}</div></div><button class="btn sm" data-act="pedit">${ICON.pen}編集</button></div>
+          <div class="kv"><span>志望校</span><b>${p.school ? esc(p.school) : '<span class="sub">未登録</span>'}</b></div>`
+        : `${fuwa('いっしょに勉強する相手のプロフィールを作ろう…', 'love', 'sm')}<button class="btn primary block" data-act="pedit">${ICON.plus}相手のプロフィールを作る</button>`}
+      </section>
+      <div class="sec-title">2人の志望校</div>
+      <section class="card tight">
+        <div class="kv"><span>${esc(my.name || '自分')}</span><b>${mine.length ? esc(schName(mine[0])) + (mine.length > 1 ? ` <span class="sub">ほか${mine.length - 1}校</span>` : '') : `<span class="sub">${isG3() ? '入試タブで登録できるよ' : '未登録'}</span>`}</b></div>
+        <div class="kv"><span>${p ? esc(p.name) : '相手'}</span><b>${p && p.school ? esc(p.school) : '<span class="sub">未登録</span>'}</b></div>
+      </section>
+      <div class="sec-title">いっしょに勉強した時間</div>
+      <section class="card"><div class="grid3">
+        <div class="stat"><b>${SG.fmtDur(cpTotal())}</b><span>合計</span></div>
+        <div class="stat"><b>${SG.fmtDur(wk)}</b><span>この7日間</span></div>
+        <div class="stat"><b>${cs.length}回</b><span>記録の数</span></div>
+      </div><p class="sub" style="margin:10px 0 0">カップルモードで測った時間は、タイマーのグラフでピンク色になるよ</p></section>
+      <section class="card tight">
+        <div class="kv"><span>カップルモードの説明</span><button class="btn sm" data-act="cpstory">もう一度見る</button></div>
+        ${p ? '<div class="kv"><span style="color:var(--ng)">相手のプロフィールを削除</span><button class="btn sm danger" data-act="pdel">削除</button></div>' : ''}
+      </section>`;
+    return {
+      html: layout({ title: 'カップルモード', back: true, body }), docTitle: 'カップルモード',
+      h: {
+        pedit() { partnerForm(false); },
+        cpsw(el) {
+          if (T.a) { el.checked = !!S.timer.cp; return; }
+          if (el.checked) { if (!S.couple.intro) { el.checked = false; go('coupleIntro', { on: 1 }); return; } if (!cpReady()) { el.checked = false; partnerForm(true); return; } S.timer.cp = true; save(); beep('ok'); toast('カップルモードをオンにしたよ'); }
+          else { S.timer.cp = false; save(); beep('tap'); toast('カップルモードをオフにしたよ'); }
+          render();
+        },
+        cpstory() { go('coupleIntro', {}); },
+        pdel() {
+          if (T.a && T.a.cp) { toast('カップルモードのタイマーを止めてから削除してね'); return; }
+          modal({ title: '相手のプロフィールを削除する？', body: fuwa('いっしょに勉強した記録は、そのまま残るよ…', 'sad', 'sm'), buttons: [{ label: 'やめる', cls: 'primary' }, { label: '削除する', cls: 'danger', act: () => { S.couple.p = null; S.timer.cp = false; save(); toast('相手のプロフィールを削除したよ'); render(); } }] });
+        }
+      }
+    };
+  }
+  // 相手のプロフィールを作る・編集する
+  function partnerForm(turnOn) {
+    if (!online()) { offlineModal('カップルモード'); return; }
+    const p0 = S.couple.p || {};
+    const d = { name: p0.name || '', icon: p0.icon || 'f:smile', img: p0.img || '', gender: p0.gender || null, school: p0.school || '' };
+    const prev = () => avatarHtml({ icon: d.icon, img: d.img, size: 72, ring: 'pink', deco: 'none', label: '相手のアイコン' });
+    const faces = ICON_FACES.map(f => f[0]);
+    const grid = () => faces.map(f => `<button type="button" class="ae-it${d.icon === 'f:' + f ? ' on' : ''}" data-pf-ic="f:${f}" aria-label="ふわりん ${f}">${avatarHtml({ icon: 'f:' + f, size: 40, ring: 'none', deco: 'none' })}</button>`).join('')
+      + (d.img ? `<button type="button" class="ae-it${d.icon === 'c' ? ' on' : ''}" data-pf-ic="c" aria-label="えらんだ画像">${avatarHtml({ icon: 'c', img: d.img, size: 40, ring: 'none', deco: 'none' })}</button>` : '')
+      + `<button type="button" class="ae-it up" data-pf-up="1">${ICON.plus}<small>${d.img ? '画像を変える' : '画像'}</small></button>`;
+    modal({
+      title: p0.name ? '相手のプロフィール' : '相手のプロフィールを作る',
+      body: `<div class="pf-prev">${prev()}</div>
+        <div class="field"><span>アイコン</span><div class="ae-grid pf-grid">${grid()}</div><input type="file" accept="image/*" hidden data-pf-file="1"></div>
+        <label class="field"><span>相手のニックネーム（12文字まで・本名は入れないでね）</span><input class="input" name="pn" maxlength="12" value="${esc(d.name)}" autocomplete="off"></label>
+        <div class="field"><span>性別</span><div class="opts c2">${GENDERS.map(([v, l]) => `<button type="button" class="opt ${d.gender === v ? 'on' : ''}" data-pf-g="${v}">${l}</button>`).join('')}</div></div>
+        <label class="field"><span>相手の志望校（なくてもOK・30文字まで）</span><input class="input" name="ps" maxlength="30" value="${esc(d.school)}" placeholder="例：〇〇高校" autocomplete="off"></label>
+        <p class="err" style="color:var(--ng);font-weight:700;min-height:1.4em;margin:0" role="alert"></p>`,
+      buttons: [{ label: '保存', cls: 'primary', act: (bg) => {
+        const nm = bg.querySelector('[name="pn"]').value.trim().replace(/\s+/g, ' ');
+        const er = bg.querySelector('.err');
+        if (!nm) { er.textContent = '相手のニックネームを入れてね'; return true; }
+        if (!d.gender) { er.textContent = '性別をえらんでね'; return true; }
+        const sc = bg.querySelector('[name="ps"]').value.trim().slice(0, 30);
+        S.couple.p = { name: nm, icon: d.icon, img: d.icon === 'c' ? d.img : '', gender: d.gender, school: sc };
+        if (turnOn && !T.a) S.timer.cp = true;
+        save(); beep('ok'); toast(turnOn ? `カップルモードをオンにしたよ（${nm}さんと）` : '保存したよ'); render(); return false;
+      } }, { label: 'やめる' }],
+      focus: false,
+      onOpen(bg) {
+        const redraw = () => { bg.querySelector('.pf-prev').innerHTML = prev(); bg.querySelector('.pf-grid').innerHTML = grid(); };
+        bg.addEventListener('click', e => {
+          const ic = e.target.closest('[data-pf-ic]'); if (ic) { d.icon = ic.dataset.pfIc; redraw(); return; }
+          if (e.target.closest('[data-pf-up]')) { bg.querySelector('[data-pf-file]').click(); return; }
+          const g = e.target.closest('[data-pf-g]'); if (g) { d.gender = g.dataset.pfG; bg.querySelectorAll('[data-pf-g]').forEach(x => x.classList.toggle('on', x === g)); }
+        });
+        bg.querySelector('[name="pn"]').addEventListener('input', () => { bg.querySelector('.err').textContent = ''; });
+        const file = bg.querySelector('[data-pf-file]');
+        file.addEventListener('change', () => { const f = file.files && file.files[0]; file.value = ''; loadIcon(f, url => { d.img = url; d.icon = 'c'; redraw(); }); });
+      }
+    });
+  }
+  // カップルモードの説明（インスタのストーリー風：上のバー・タップで次へ・長おしで一時停止）
+  const CP_STORY = [
+    { art: 'duo', t: 'カップルモード登場', d: '「勉強でも相方がいないとできない…」\nそんな人のためのモードだよ', face: 'love', f: 'ふたりなら、きっとがんばれる…' },
+    { art: 'prof', t: '相手のプロフィール', d: '相手のアイコン・名前・志望校・性別を\n自分で作れるよ', face: 'smile', f: '本名は入れないでね…' },
+    { art: 'glow', t: 'いっしょにタイマー', d: 'カップルモードでタイマーを動かすと\n画面のふちがピンクにふんわり', face: 'shy', f: '2人で同じ時間をがんばろう…' },
+    { art: 'graph', t: 'グラフもピンクに', d: 'カップルモードで測った時間は\nグラフでピンク色になるよ', face: 'sparkle', f: 'どれだけいっしょにやったか、ひと目でわかる…' },
+    { art: 'card', t: '記録カード', d: '「〇〇さんと△△さんが\n2時間勉強しました。」をスクショしよう', face: 'wink', f: '画像で保存もできるよ…' },
+    { art: 'net', t: 'インターネットが必要', d: 'カップルモードは\nオンラインのときだけ使えるよ', face: 'question', f: 'Wi-Fi かモバイルデータにつないでね…' }
+  ];
+  let cps = null;
+  function cpArt(k) {
+    const p = S.couple.p; const my = S.profile || {};
+    const bigAv = (o, n) => `<span class="cps-av">${o}<b>${esc(n)}</b></span>`;
+    if (k === 'duo') return `<div class="cps-duo">${bigAv(avatarHtml({ size: 84, noDeco: true }), my.name || 'あなた')}<span class="cp-heart big beat">${ICON.heart}</span>${bigAv(p ? cpAvatar(84) : `<span class="cps-q">?</span>`, p ? p.name : 'あいかた')}</div>`;
+    if (k === 'prof') return `<div class="cps-prof"><span class="cps-q sm">${ICON.user}</span><div><i style="width:70%"></i><i style="width:46%"></i><i style="width:58%"></i></div><small>アイコン・名前・志望校・性別</small></div>`;
+    if (k === 'glow') return `<div class="cps-phone"><b>01:23:45</b><small>いっしょに勉強中</small></div>`;
+    if (k === 'graph') return `<div class="cps-graph">${[40, 64, 30, 78, 52, 88, 70].map((h, i) => `<i style="height:${h}%">${[0, 40, 0, 55, 30, 60, 100][i] ? `<u style="height:${[0, 40, 0, 55, 30, 60, 100][i]}%"></u>` : ''}</i>`).join('')}</div>`;
+    if (k === 'card') return `<div class="cps-card"><small>12月11日（金）</small><b>${esc(my.name || '〇〇')}さんと${esc(p ? p.name : '△△')}さんが</b><strong>2<span>時間</span>30<span>分</span></strong><b>勉強しました。</b></div>`;
+    return `<div class="cps-net">${ICON.wifiOff}</div>`;
+  }
+  function coupleIntro(p) {
+    if (!cps || cps.key !== p) { if (cps) clearTimeout(cps.timer); cps = { key: p, i: 0, timer: null }; }
+    clearTimeout(cps.timer);
+    const n = CP_STORY.length; const i = Math.max(0, Math.min(n - 1, cps.i)); const s = CP_STORY[i]; const last = i === n - 1;
+    const bars = CP_STORY.map((_, k) => `<i class="${k < i ? 'done' : k === i ? (last ? 'done' : 'cur') : ''}"><b style="animation-duration:${SHORT_MS}ms"></b></i>`).join('');
+    const finish = () => {
+      clearTimeout(cps.timer); cps = null; S.couple.intro = true; save();
+      if (p && p.next) { go(p.next, {}, { replace: true }); return; }
+      back();
+      if (p && p.on) setTimeout(() => { if (cpReady()) cpTurnOn(); else partnerForm(true); }, 380);
+    };
+    const step = d => { const k = cps.i + d; if (k < 0) return; if (k >= n) return; cps.i = k; beep('tap'); render(); };
+    const html = `<div class="shorts cp-story" style="--sh:var(--cp)">
+      <div class="sh-top"><div class="sh-bars" aria-hidden="true">${bars}</div>
+        <div class="cps-head">${avatarHtml({ size: 32, noDeco: true })}<b>カップルモード</b><span class="sub">Study Go</span><button class="icon-btn cps-x" data-act="cpsx" aria-label="とじる">${ICON.x}</button></div></div>
+      <div class="sh-stage" aria-live="polite">
+        <div class="cps-art">${cpArt(s.art)}</div>
+        <h2 class="sh-t">${esc(s.t)}</h2>
+        <p class="sh-d">${esc(s.d).replace(/\n/g, '<br>')}</p>
+        <div class="sh-fuwa"><img src="${faceSrc(s.face)}" alt="ふわりん" width="110" height="110"><div class="bubble">${fmt(say(s.f))}</div></div>
+      </div>
+      <div class="sh-foot">
+        <button class="btn sh-nav" data-act="cpsp" aria-label="前へ" ${i === 0 ? 'disabled' : ''}>${ICON.back}</button>
+        ${last ? `<button class="btn primary sh-go cp-go" data-act="cpsdone">${ICON.heart}${p && p.on ? (cpReady() ? 'カップルモードをオンにする' : '相手のプロフィールを作る') : 'OK'}</button>` : `<button class="btn sh-go" data-act="cpsn">つぎへ${ICON.chev}</button>`}
+      </div>
+      <p class="sh-help">タップで次へ・長押しで一時停止</p>
+    </div>`;
+    const h = { cpsn() { step(1); }, cpsp() { step(-1); }, cpsdone() { finish(); }, cpsx() { if (p && (p.on || p.next)) finish(); else { clearTimeout(cps.timer); cps = null; back(); } } };
+    return {
+      html, docTitle: 'カップルモード', h,
+      after() {
+        const el = app.querySelector('.cp-story'); if (!el) return;
+        let remain = SHORT_MS, t0 = 0, down = 0, sx = 0, sy = 0;
+        const me2 = cps;
+        const arm = () => { if (last) return; t0 = Date.now(); clearTimeout(me2.timer); me2.timer = setTimeout(() => { if (cps === me2 && cur.name === 'coupleIntro' && me2.i === i) step(1); }, remain); };
+        const pause = () => { clearTimeout(me2.timer); if (t0) remain = Math.max(300, remain - (Date.now() - t0)); t0 = 0; el.classList.add('paused'); };
+        const resume = () => { el.classList.remove('paused'); arm(); };
+        arm();
+        const stage = el.querySelector('.sh-stage');
+        stage.addEventListener('pointerdown', e => { down = Date.now(); sx = e.clientX; sy = e.clientY; pause(); });
+        stage.addEventListener('pointerup', e => {
+          if (!down) return; const held = Date.now() - down; down = 0;
+          const dx = e.clientX - sx, dy = e.clientY - sy;
+          if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) { if (dx < 0) step(1); else step(-1); return; }
+          if (held < 280) { const r = el.getBoundingClientRect(); if (e.clientX - r.left < r.width * 0.3) step(-1); else if (!last) step(1); else resume(); return; }
+          resume();
+        });
+        stage.addEventListener('pointercancel', () => { down = 0; resume(); });
+        stage.addEventListener('contextmenu', e => e.preventDefault());
+      }
+    };
+  }
+
+  // ================= オフラインのときに使えない機能 =================
+  // スタディーズ・アンダースタンド・カップルモード（とそのタイマー）・入試タブ・苦手タブ
+  const NET_SCR = { understand: 'アンダースタンド', weak: '苦手', weakUnit: '苦手', exam: '入試', examIntro: '入試', examSchool: '入試', examWarn: '入試', examResult: '入試', goWarn: '入試', goResult: '入試', couple: 'カップルモード', coupleIntro: 'カップルモード' };
+  // オフラインになっても、とちゅうのテストや問題はそのまま続けられる（画面をかきかえない）
+  const NET_KEEP = ['quiz', 'examRun', 'goNext', 'tutorial', 'title', 'login', 'signup', 'terms'];
+  function netSet(v, src) {
+    if (src === 'nat') netNat = true; else if (netNat) return; // アプリでは端末の知らせを使う
+    v = !!v; if (v === netOn) return; netOn = v;
+    if (!me) return;
+    if (!v) {
+      const a = T.a;
+      if (a && a.cp && a.running) { T.pause(false); toast('オフラインになったので、カップルモードのタイマーを一時停止したよ'); } else toast('オフラインになったよ');
+    } else toast('インターネットにつながったよ');
+    if (!NET_KEEP.includes(cur.name)) render();
+  }
+  window.addEventListener('online', () => netSet(true, 'web'));
+  window.addEventListener('offline', () => netSet(false, 'web'));
+  if (NATIVE) nat('StudyGo', 'net').then(r => { if (r && typeof r.online === 'boolean') netSet(r.online, 'nat'); }).catch(() => {});
+  function netCheck() {
+    if (NATIVE) return nat('StudyGo', 'net').then(r => { if (r && typeof r.online === 'boolean') { netNat = true; netOn = r.online; } }).catch(() => {});
+    netOn = navigator.onLine !== false; return Promise.resolve();
+  }
+  function offlineModal(feat, extra) {
+    beep('ng');
+    modal({ title: 'オフラインです', body: `${fuwa(`インターネットにつながっていないから、${feat}は使えないよ…`, 'sad', 'sm')}<p class="sub" style="margin:8px 0 0">${extra || 'Wi-Fi やモバイルデータを確認してね。'}</p>`, buttons: [{ label: 'OK', cls: 'primary' }] });
+  }
+  function offlineScr(name) {
+    const f = NET_SCR[name];
+    const body = `<div class="off-scr"><span class="off-ic">${ICON.wifiOff}</span>
+      ${fuwa('インターネットにつながっていないよ…', 'sad')}
+      <p class="lead">「${esc(f)}」は、インターネットに接続しているときだけ使えるよ。</p>
+      <p class="sub">Wi-Fi やモバイルデータを確認してね。タイマー・スケジュール・ホームは、オフラインでも使えるよ。</p>
+      <button class="btn primary block" data-act="netRetry">${ICON.refresh}もう一度たしかめる</button></div>`;
+    return {
+      html: layout({ title: f, back: !TABS.includes(name), body }), docTitle: 'オフライン',
+      h: { netRetry() { netCheck().then(() => { if (online()) { toast('インターネットにつながったよ'); render(); } else { beep('ng'); toast('まだつながっていないみたい…'); } }); } }
+    };
   }
 
   // ================= schedule =================
@@ -3427,6 +3935,7 @@
       <section class="card tight">
         <div class="kv"><span>効果音</span><label class="switch"><input type="checkbox" data-in="snd" ${S.settings.sound ? 'checked' : ''} aria-label="効果音"><span></span></label></div>
         <div class="kv"><span>チュートリアルをもう一度見る</span><button class="btn sm" data-act="tut">見る</button></div>
+        <div class="kv"><span>カップルモード${S.couple.p ? `（${esc(S.couple.p.name)}さん）` : ''}</span><button class="btn sm" data-act="cpset">開く</button></div>
         <div class="kv"><span style="color:var(--ng)">このアカウントの記録をすべて削除</span><button class="btn sm danger" data-act="reset">削除</button></div>
         ${isGuest() ? '' : '<div class="kv"><span style="color:var(--ng)">アカウントを削除</span><button class="btn sm danger" data-act="delacc">削除</button></div>'}
       </section>
@@ -3437,6 +3946,7 @@
         theme(b) { S.settings.theme = b.dataset.v; save(); render(); },
         snd(el) { S.settings.sound = el.checked; save(); if (el.checked) beep('ok'); },
         tut() { tut = { step: 0, p: Object.assign({}, S.profile) }; S.tutorialDone = false; save(); render(); },
+        cpset() { if (!S.couple.intro) go('coupleIntro', { next: 'couple' }); else go('couple'); },
         keepin(el) { if (!me) return; ACC.keep = el.checked ? me.id : (ACC.keep === me.id ? null : ACC.keep); regSave(); toast(isGuest() ? (el.checked ? '次もゲストで自動で開くよ' : '次はタイトル画面から選んでね') : el.checked ? '次からは自動でログインするよ' : '次からはパスワードを聞くよ'); },
         g2acc() { if (!isGuest()) return; auth = authInit(); auth.nm = ''; go('signup'); },
         terms() { go('terms', { from: 'settings' }); },
@@ -3661,7 +4171,7 @@
   }
 
   // ================= boot =================
-  const SCREENS = { title: titleScr, login: loginScr, signup: signupScr, terms: termsScr, tutorial, home, study, understand, quiz: quizScreen, result, weak, weakUnit, timer, schedule, settings, profile: profileScr, exam: examScr, examIntro, examSchool, examWarn, examRun, examResult, goWarn, goNext, goResult };
+  const SCREENS = { title: titleScr, login: loginScr, signup: signupScr, terms: termsScr, tutorial, home, study, understand, quiz: quizScreen, result, weak, weakUnit, timer, schedule, settings, profile: profileScr, exam: examScr, examIntro, examSchool, examWarn, examRun, examResult, goWarn, goNext, goResult, couple, coupleIntro };
   // 「ログインしたままにする」のアカウント、またはこのタブでログイン中のアカウントに自動で入る
   (function autoLogin() {
     const id = ACC.keep || sesGet(); const a = id && accFind(id);
@@ -3692,5 +4202,5 @@
       } catch (e) { /* ignore */ }
     });
   }
-  SG.app = { spkPartial: t => SPK.partial(t), go, state: () => S, T, startQuiz, checkLogin, qitem: () => (quiz ? quiz.items[quiz.i] : null), lvInfo, nativeBack, nativePause };
+  SG.app = { spkPartial: t => SPK.partial(t), go, state: () => S, T, startQuiz, checkLogin, qitem: () => (quiz ? quiz.items[quiz.i] : null), lvInfo, nativeBack, nativePause, netChange: v => netSet(v, 'nat') };
 })(SG);

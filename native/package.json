@@ -1,7 +1,7 @@
 {
   "name": "studygo-native",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.2.0",
   "description": "Study Go の Android アプリ（Capacitor）",
   "scripts": {
     "web": "node scripts/copy-web.mjs",
