@@ -52,6 +52,7 @@
     U('e3-subj', 'en', 3, '仮定法', 100),
     U('e3-indq', 'en', 3, '間接疑問文', 100),
     U('e-nyushi', 'en', 9, '高校入試（自由英作文つき）', 230, { nyushi: true, short: '高校入試', essay: true }),
+    U('e-speak', 'en', 9, 'スピーキングテスト', 10, { short: 'スピーキング', speak: true }), // js/data/speaking.js
 
     // 理科（field: 物理・化学・生物・地学）
     U('s1-light', 'sc', 1, '光と音', 100, { field: '物理' }),
@@ -125,7 +126,7 @@
   const ADV_N = 60;
   const advId = id => id + '@adv';
   UNITS.forEach(u => {
-    if (u.elem) return; // 小学生（Beta）は基礎のみ
+    if (u.elem || u.speak) return; // 小学生（Beta）とスピーキングは基礎のみ
     const a = Object.assign({}, u, { id: advId(u.id), base: u.id, adv: true, n: ADV_N, und: false, essay: false, name: u.name + '（応用）' });
     UNIT[a.id] = a; UNIT_NAMES[a.id] = (u.short || u.name) + '（応用）';
   });

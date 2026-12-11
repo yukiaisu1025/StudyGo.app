@@ -1,29 +1,58 @@
 package app.studygo;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.BatteryManager;
+import android.os.Bundle;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResult;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import org.json.JSONObject;
 
 /**
  * Study Go の Android アプリだけで使う機能。
  * アプリの画面（js/app.js）からは Capacitor.nativePromise('StudyGo', ...) で呼ぶ。
  */
-@CapacitorPlugin(name = "StudyGo")
+@CapacitorPlugin(name = "StudyGo", permissions = { @Permission(alias = "microphone", strings = { Manifest.permission.RECORD_AUDIO }) })
 public class StudyGoPlugin extends Plugin {
 
     private String pendingText;
+
+    // 読み上げ（スピーキングテストの音声）
+    private TextToSpeech tts;
+    private boolean ttsReady = false;
+    private boolean ttsIniting = false;
+    private int ttsSeq = 0;
+    private final List<PluginCall> ttsWait = new ArrayList<>();
+    private final Map<String, PluginCall> ttsCalls = new HashMap<>();
+
+    // 音声認識（スピーキングテストの答え）
+    private SpeechRecognizer recognizer;
+    private PluginCall recCall;
+    private String recText = "";
 
     @Override
     public void load() {
@@ -51,6 +80,24 @@ public class StudyGoPlugin extends Plugin {
     @Override
     protected void handleOnPause() {
         tellPaused(true);
+        if (recognizer != null) getActivity().runOnUiThread(() -> finishListen(null, "aborted"));
+        if (tts != null) {
+            tts.stop();
+            stopAllSpeak();
+        }
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        if (tts != null) {
+            tts.shutdown();
+            tts = null;
+            ttsReady = false;
+        }
+        if (recognizer != null) {
+            recognizer.destroy();
+            recognizer = null;
+        }
     }
 
     @Override
@@ -114,5 +161,234 @@ public class StudyGoPlugin extends Plugin {
         r.put("level", ok ? pct / 100.0 : 0);
         r.put("charging", bm != null && bm.isCharging());
         call.resolve(r);
+    }
+
+    // ================= スピーキングテスト：英語の読み上げ =================
+
+    /** 英文を1つ読み上げる。読み終わったら {ok:true}。読めないときは {ok:false}（画面は英文を表示する）。 */
+    @PluginMethod
+    public void speak(PluginCall call) {
+        if (tts == null) {
+            ttsIniting = true;
+            ttsWait.add(call);
+            tts = new TextToSpeech(getContext(), status -> {
+                ttsIniting = false;
+                ttsReady = status == TextToSpeech.SUCCESS && tts != null && tts.setLanguage(Locale.US) >= TextToSpeech.LANG_AVAILABLE;
+                if (ttsReady) tts.setOnUtteranceProgressListener(ttsListener);
+                List<PluginCall> wait = new ArrayList<>(ttsWait);
+                ttsWait.clear();
+                for (PluginCall c : wait) {
+                    if (ttsReady) doSpeak(c);
+                    else resolveOk(c, false);
+                }
+            });
+            return;
+        }
+        if (ttsIniting) {
+            ttsWait.add(call);
+            return;
+        }
+        if (!ttsReady) {
+            resolveOk(call, false);
+            return;
+        }
+        doSpeak(call);
+    }
+
+    private void doSpeak(PluginCall call) {
+        String text = call.getString("text", "");
+        if (text == null || text.trim().isEmpty()) {
+            resolveOk(call, true);
+            return;
+        }
+        Float pitch = call.getFloat("pitch", 1f);
+        Float rate = call.getFloat("rate", 0.9f);
+        tts.setPitch(pitch == null ? 1f : pitch);
+        tts.setSpeechRate(rate == null ? 0.9f : rate);
+        String id = "u" + (++ttsSeq);
+        synchronized (ttsCalls) {
+            ttsCalls.put(id, call);
+        }
+        if (tts.speak(text, TextToSpeech.QUEUE_ADD, null, id) != TextToSpeech.SUCCESS) {
+            PluginCall c;
+            synchronized (ttsCalls) {
+                c = ttsCalls.remove(id);
+            }
+            if (c != null) resolveOk(c, false);
+        }
+    }
+
+    private final UtteranceProgressListener ttsListener = new UtteranceProgressListener() {
+        @Override
+        public void onStart(String id) {}
+
+        @Override
+        public void onDone(String id) {
+            done(id, true);
+        }
+
+        @Override
+        public void onError(String id) {
+            done(id, false);
+        }
+
+        @Override
+        public void onStop(String id, boolean interrupted) {
+            done(id, false);
+        }
+
+        private void done(String id, boolean ok) {
+            PluginCall c;
+            synchronized (ttsCalls) {
+                c = ttsCalls.remove(id);
+            }
+            if (c != null) resolveOk(c, ok);
+        }
+    };
+
+    /** 読み上げを止める。 */
+    @PluginMethod
+    public void stopSpeak(PluginCall call) {
+        if (tts != null) tts.stop();
+        stopAllSpeak();
+        call.resolve();
+    }
+
+    private void stopAllSpeak() {
+        List<PluginCall> list;
+        synchronized (ttsCalls) {
+            list = new ArrayList<>(ttsCalls.values());
+            ttsCalls.clear();
+        }
+        for (PluginCall c : list) resolveOk(c, false);
+    }
+
+    private void resolveOk(PluginCall call, boolean ok) {
+        JSObject r = new JSObject();
+        r.put("ok", ok);
+        call.resolve(r);
+    }
+
+    // ================= スピーキングテスト：音声認識 =================
+
+    /** マイクで英語を聞き取る。話し終わると {text, conf}、だめなときは {error}。とちゅうの文字は SG.app.spkPartial() に送る。 */
+    @PluginMethod
+    public void listen(PluginCall call) {
+        if (getPermissionState("microphone") != PermissionState.GRANTED) {
+            requestPermissionForAlias("microphone", call, "micPermission");
+            return;
+        }
+        startListen(call);
+    }
+
+    @PermissionCallback
+    private void micPermission(PluginCall call) {
+        if (getPermissionState("microphone") == PermissionState.GRANTED) startListen(call);
+        else {
+            JSObject r = new JSObject();
+            r.put("error", "not-allowed");
+            call.resolve(r);
+        }
+    }
+
+    private void startListen(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            finishListen(null, "aborted");
+            if (!SpeechRecognizer.isRecognitionAvailable(getContext())) {
+                JSObject r = new JSObject();
+                r.put("error", "unavailable");
+                call.resolve(r);
+                return;
+            }
+            recCall = call;
+            recText = "";
+            recognizer = SpeechRecognizer.createSpeechRecognizer(getContext());
+            recognizer.setRecognitionListener(new RecognitionListener() {
+                @Override
+                public void onReadyForSpeech(Bundle params) {}
+
+                @Override
+                public void onBeginningOfSpeech() {}
+
+                @Override
+                public void onRmsChanged(float rmsdB) {}
+
+                @Override
+                public void onBufferReceived(byte[] buffer) {}
+
+                @Override
+                public void onEndOfSpeech() {}
+
+                @Override
+                public void onEvent(int eventType, Bundle params) {}
+
+                @Override
+                public void onPartialResults(Bundle b) {
+                    ArrayList<String> list = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (list == null || list.isEmpty() || list.get(0) == null) return;
+                    recText = list.get(0);
+                    if (getBridge() != null) getBridge().eval("window.SG&&SG.app&&SG.app.spkPartial&&SG.app.spkPartial(" + JSONObject.quote(recText) + ")", null);
+                }
+
+                @Override
+                public void onResults(Bundle b) {
+                    ArrayList<String> list = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    float[] conf = b.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES);
+                    if (list != null && !list.isEmpty() && list.get(0) != null) recText = list.get(0);
+                    JSObject r = new JSObject();
+                    r.put("text", recText);
+                    if (conf != null && conf.length > 0 && conf[0] > 0) r.put("conf", (double) conf[0]);
+                    finishListen(r, null);
+                }
+
+                @Override
+                public void onError(int error) {
+                    String e;
+                    if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) e = "not-allowed";
+                    else if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) e = "network";
+                    else if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) e = "no-speech";
+                    else e = "error";
+                    finishListen(null, e);
+                }
+            });
+            Intent it = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            it.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            it.putExtra(RecognizerIntent.EXTRA_LANGUAGE, call.getString("lang", "en-US"));
+            it.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+            it.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            it.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L);
+            it.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L);
+            recognizer.startListening(it);
+        });
+    }
+
+    /** 聞き取りを終える。cancel:true なら結果を捨てる。 */
+    @PluginMethod
+    public void stopListen(PluginCall call) {
+        boolean cancel = Boolean.TRUE.equals(call.getBoolean("cancel", false));
+        getActivity().runOnUiThread(() -> {
+            if (recognizer != null) {
+                if (cancel) finishListen(null, "aborted");
+                else recognizer.stopListening();
+            }
+            call.resolve();
+        });
+    }
+
+    // UI スレッドで呼ぶ
+    private void finishListen(JSObject result, String error) {
+        PluginCall c = recCall;
+        recCall = null;
+        if (recognizer != null) {
+            recognizer.destroy();
+            recognizer = null;
+        }
+        if (c == null) return;
+        JSObject r = result != null ? result : new JSObject();
+        if (result == null) {
+            if (recText != null && !recText.isEmpty()) r.put("text", recText);
+            else r.put("error", error == null ? "error" : error);
+        }
+        c.resolve(r);
     }
 }
