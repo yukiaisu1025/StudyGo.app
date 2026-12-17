@@ -173,12 +173,14 @@ var SG = (typeof window !== 'undefined' ? (window.SG = window.SG || {}) : (globa
 
   // ---------- html ----------
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  // light markup for trusted question text: ⟦a|b⟧ fraction, 〔x〕 underline, **b** bold, newline
+  // light markup for trusted question text: ⟦a|b⟧ fraction, 〔x〕 underline, **b** bold, a⃗ vector, newline
   function fmt(s) {
     let h = esc(s == null ? '' : s);
     h = h.replace(/⟦([^|⟧]+)\|([^⟧]+)⟧/g, '<span class="fr"><span>$1</span><span>$2</span></span>');
     h = h.replace(/〔([^〕]*)〕/g, '<span class="ul">$1</span>');
     h = h.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+    // ベクトル a⃗・AB⃗：矢印の記号はフォントによって出ないので、CSS で矢印をかく
+    h = h.replace(/([A-Z]{2}|[a-z])\u20D7/g, '<span class="vec">$1</span>');
     h = h.replace(/\n/g, '<br>');
     return h;
   }

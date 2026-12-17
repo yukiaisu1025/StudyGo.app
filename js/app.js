@@ -3,7 +3,7 @@
   'use strict';
   const esc = SG.esc, fmt = SG.fmt, R = SG.rnd;
   const app = document.getElementById('app');
-  const VERSION = '1.2.0';
+  const VERSION = '1.3.0';
   // Android アプリ（Capacitor）の中で動いているとき。アプリ専用の機能は nat() で呼ぶ
   const NATIVE = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform() && typeof window.Capacitor.nativePromise === 'function');
   const nat = (plugin, method, opt) => window.Capacitor.nativePromise(plugin, method, opt || {});
@@ -1138,7 +1138,7 @@
 
   // 以前の記録から応用モードの解放を引きつぐ
   function migrateLv() {
-    (S.study.sessions || []).forEach(s => { if (!s.rv && !s.es && !s.adv && SG.UNIT[s.u] && !SG.UNIT[s.u].adv && !SG.UNIT[s.u].elem && !oralU(SG.UNIT[s.u]) && ADV_OK.includes(s.rank)) S.lv.adv[s.u] = 1; });
+    (S.study.sessions || []).forEach(s => { if (!s.rv && !s.es && !s.adv && SG.UNIT[s.u] && !SG.UNIT[s.u].adv && !SG.UNIT[s.u].elem && !SG.UNIT[s.u].hs && !oralU(SG.UNIT[s.u]) && ADV_OK.includes(s.rank)) S.lv.adv[s.u] = 1; });
     if (!Array.isArray(S.prof.emb)) S.prof.emb = [];
   }
   // ログインボーナス（ログインした日数で経験値がもらえる）
@@ -1295,10 +1295,10 @@
   // ================= tutorial =================
   let tut = null;
   const GENDERS = [['boy', '男子'], ['girl', '女子'], ['none', '答えない']];
-  // 学年（7 = 小学生・Beta）
-  const GRADES = [[7, '小学生（3〜6年・Beta）'], [1, '中学1年生'], [2, '中学2年生'], [3, '中学3年生']];
+  // 学年（7 = 小学生・Beta、8 = 高校生・Beta）
+  const GRADES = [[7, '小学生（3〜6年・Beta）'], [1, '中学1年生'], [2, '中学2年生'], [3, '中学3年生'], [8, '高校生（Beta）']];
   const uSubName = u => (u.elem && u.sub === 'ma' ? '算数' : SG.SUBJ[u.sub].name);
-  const gradeName = g => (+g === 7 ? '小学生（Beta）' : g ? `中学${g}年生` : '—');
+  const gradeName = g => (+g === 7 ? '小学生（Beta）' : +g === 8 ? '高校生（Beta）' : g ? `中学${g}年生` : '—');
   const JUKU = [['juku', '塾に通っている'], ['tutor', '家庭教師がいる'], ['both', '塾も家庭教師も'], ['none', 'どちらもない']];
   // ショート式の説明カード（短い言葉だけ・自動で次へ）
   const FEATS = [
@@ -1478,20 +1478,26 @@
   function study() {
     const sub = S.ui.sub || 'ma';
     const grade = S.ui.grade || (S.profile && S.profile.grade) || 1;
-    const G = [[7, '小学生']].concat(sub === 'so' ? [[1, '地理'], [2, '歴史'], [3, '公民'], [9, '特別（入試）'], ['all', 'すべて']]
-      : [[1, '中1'], [2, '中2'], [3, '中3'], [9, sub === 'en' || sub === 'sc' ? '特別（入試）' : '入試'], ['all', 'すべて']]);
-    const units = SG.UNITS.filter(u => u.sub === sub && (grade === 'all' || u.grade === grade || (u.grade === 0 && grade !== 9 && grade !== 7)));
+    const G = [[7, '小学生']].concat(sub === 'so' ? [[1, '地理'], [2, '歴史'], [3, '公民'], [9, '特別（入試）']]
+      : [[1, '中1'], [2, '中2'], [3, '中3'], [9, sub === 'en' || sub === 'sc' ? '特別（入試）' : '入試']]).concat([[8, '高校'], ['all', 'すべて']]);
+    const units = SG.UNITS.filter(u => u.sub === sub && (grade === 'all' || u.grade === grade || (u.grade === 0 && grade !== 9 && grade !== 7 && grade !== 8)));
+    // 高校（Beta）は科目ごとに見出しをつける
+    let lastField = null;
+    const cardsHtml = units.map(u => { let h = ''; if (grade === 8 && u.field !== lastField) { lastField = u.field; h = `<h3 class="unit-grp">${esc(u.field)}</h3>`; } return h + unitCard(u); }).join('');
     const subName = s => (s.id === 'ma' && grade === 7 ? '算数' : s.name);
     const body = `
       ${online() ? '' : `<p class="off-banner">${ICON.wifiOff}<span>オフラインのため、アンダースタンドとスタディーズは使えないよ</span></p>`}
       <div class="seg subj-tabs" role="tablist">${SG.SUBJECTS.map(s => `<button role="tab" aria-selected="${s.id === sub}" class="${s.id === sub ? 'on ac' : ''}" data-act="sub" data-v="${s.id}">${subName(s)}</button>`).join('')}</div>
-      <div class="chips" role="tablist">${G.map(([v, l]) => `<button class="chip ${String(grade) === String(v) ? 'on' : ''}" data-act="grade" data-v="${v}">${l}${v === 7 ? '<small class="beta">Beta</small>' : ''}</button>`).join('')}</div>
+      <div class="chips" role="tablist">${G.map(([v, l]) => `<button class="chip ${String(grade) === String(v) ? 'on' : ''}" data-act="grade" data-v="${v}">${l}${v === 7 || v === 8 ? '<small class="beta">Beta</small>' : ''}</button>`).join('')}</div>
       ${grade === 7 ? '<p class="sub" style="margin:4px 2px 10px">小学生（Beta）：小学3〜6年生の基礎の問題だよ。応用モードはまだないよ。</p>' : ''}
-      ${sub === 'ja' && grade !== 9 && grade !== 7 && grade !== 'all' ? '<p class="sub" style="margin:4px 2px 10px">国語の単元は全学年共通だよ</p>' : ''}
-      ${sub === 'so' && grade !== 9 && grade !== 7 && grade !== 'all' ? `<p class="sub" style="margin:4px 2px 10px">${['', '地理的分野（主に中1〜中2）', '歴史的分野（主に中1〜中3）', '公民的分野（主に中3）'][grade] || ''}</p>` : ''}
-      ${units.length ? units.map(unitCard).join('') : '<div class="empty">この学年の単元はないよ</div>'}`;
+      ${grade === 8 ? '<p class="sub" style="margin:4px 2px 10px">高校（Beta）：高校の科目ごとの基本の問題だよ。学校で選ぶ科目だけやればOK。応用モードはまだないよ。</p>' : ''}
+      ${sub === 'ja' && grade !== 9 && grade !== 7 && grade !== 8 && grade !== 'all' ? '<p class="sub" style="margin:4px 2px 10px">国語の単元は全学年共通だよ</p>' : ''}
+      ${sub === 'so' && grade !== 9 && grade !== 7 && grade !== 8 && grade !== 'all' ? `<p class="sub" style="margin:4px 2px 10px">${['', '地理的分野（主に中1〜中2）', '歴史的分野（主に中1〜中3）', '公民的分野（主に中3）'][grade] || ''}</p>` : ''}
+      ${units.length ? cardsHtml : '<div class="empty">この学年の単元はないよ</div>'}`;
     return {
       html: layout({ title: '勉強', body }), docTitle: '勉強',
+      // 選んでいる学年のボタン（右はしの「高校」など）が画面の外にあるときは、見えるところまで横にずらす
+      after() { const c = app.querySelector('.chips'), on = c && c.querySelector('.chip.on'); if (on && on.offsetLeft + on.offsetWidth > c.clientWidth) c.scrollLeft = on.offsetLeft - 16; },
       h: {
         sub(b) { S.ui.sub = b.dataset.v; save(); render(); },
         grade(b) { const v = b.dataset.v; S.ui.grade = v === 'all' ? 'all' : +v; save(); render(); },
@@ -1522,7 +1528,7 @@
   }
   // 応用モード（スタディーズで B ランク以上をとると解放）
   function advRow(u) {
-    if (u.elem || oralU(u)) return ''; // 小学生（Beta）とスピーキング・リスニングは基礎のみ
+    if (u.elem || u.hs || oralU(u)) return ''; // 小学生・高校（Beta）とスピーキング・リスニングは基礎のみ
     const aid = SG.advId(u.id);
     if (!S.lv.adv[u.id]) return `<button class="adv-btn lock" data-act="advLock" data-u="${u.id}">${ICON.lock}<span class="grow"><b>応用モード</b><small>スタディーズで B ランク以上をとると解放</small></span></button>`;
     const ss = sessionsOf(s => s.u === aid); const best = ss.length ? Math.max(...ss.map(s => s.sc || 0)) : null; const wa = wrongOf(aid).length;
@@ -1789,8 +1795,10 @@
     return `<div class="keypad" aria-label="記号の入力補助">${['.', '/', ':'].map(k => `<button type="button" data-act="key" data-k="${k}" aria-label="${k === '/' ? '分数の線' : k === ':' ? '比の記号' : '小数点'}">${k}</button>`).join('')}<button type="button" class="wide" data-act="key" data-k="BS" aria-label="1文字消す">⌫ 消す</button></div><p class="sub" style="margin:6px 2px 0">分数は 3/4 のように「/」で入力してね（帯分数は仮分数になおしてね）。比は 2:3 のように入力するよ。</p>`;
   }
   function keypadHtml(q) {
-    const vars = uniq((SG.plain(q.a).match(/[a-z]/g) || []).filter(c => 'xyabnmp'.includes(c))).slice(0, 3);
-    const keys = ['−', '+', '×', '÷', '/', '=', '(', ')', ',', '²', '√', '±', '.', ':', '≦', '≧', '°'].concat(/π/.test(String(q.a)) ? ['π'] : []).concat(vars.length ? vars : ['x', 'y']);
+    const vars = uniq((SG.plain(q.a).match(/[a-z]/g) || []).filter(c => 'xyabnmpikt'.includes(c))).slice(0, 3);
+    // 高校の答えで使う記号（<・>・³）は、その答えにあるときだけ出す
+    const more = ['<', '>', '³', 'π'].filter(c => String(q.a).includes(c));
+    const keys = ['−', '+', '×', '÷', '/', '=', '(', ')', ',', '²', '√', '±', '.', ':', '≦', '≧', '°'].concat(more).concat(vars.length ? vars : ['x', 'y']);
     return `<div class="keypad" aria-label="記号の入力補助">${keys.map(k => `<button type="button" data-act="key" data-k="${esc(k)}" aria-label="${esc(k)}">${esc(k)}</button>`).join('')}<button type="button" class="wide" data-act="key" data-k="BS" aria-label="1文字消す">⌫ 消す</button></div><p class="sub" style="margin:6px 2px 0">分数は 3/4、累乗は x²、ルートは √2 のように入力してね</p>`;
   }
   function answer(it, user, ok) {
@@ -1860,7 +1868,7 @@
     ses.xp = xp; if (cnt) ses.x2 = 1;
     // 応用モードの解放（ふつうのスタディーズで B ランク以上）
     let unlock = false;
-    if (!u.adv && !u.elem && !oralU(u) && !z.review && !z.essayOnly && ADV_OK.includes(rank) && !S.lv.adv[z.uid]) { S.lv.adv[z.uid] = 1; unlock = true; }
+    if (!u.adv && !u.elem && !u.hs && !oralU(u) && !z.review && !z.essayOnly && ADV_OK.includes(rank) && !S.lv.adv[z.uid]) { S.lv.adv[z.uid] = 1; unlock = true; }
     S.study.sessions.push(ses); if (S.study.sessions.length > 800) S.study.sessions = S.study.sessions.slice(-800);
     save(); beep('done');
     go('result', { ses, items: items.map(x => ({ q: x.q, ok: x.ok, user: x.user })), xp: { xp, cnt, exp0, before, after }, unlock }, { replace: true });
@@ -2086,7 +2094,7 @@
     const mx = Math.max(1, ...bySub.map(x => x.k));
     const box = (v, l) => `<div class="rec-b"><b>${v}</b><span>${l}</span></div>`;
     modal({ title: '戦績', focus: false,
-      body: `<div class="rec-grid">${box(ss.length, 'スタディーズ')}${box(c.toLocaleString(), '正解した問題')}${box(n ? pct(c, n) + '%' : '—', '正答率')}${box(SG.fmtDur(totalStudyMs()), '勉強時間（タイマー）')}${box(cnt('S'), 'Sランク')}${box(cnt('A'), 'Aランク')}${box(`${advU}<small>/${SG.UNITS.length}</small>`, '応用モード解放')}${box(advP, '応用モードのプレイ')}${box(S.lv.days + '日', 'ログイン日数')}</div>
+      body: `<div class="rec-grid">${box(ss.length, 'スタディーズ')}${box(c.toLocaleString(), '正解した問題')}${box(n ? pct(c, n) + '%' : '—', '正答率')}${box(SG.fmtDur(totalStudyMs()), '勉強時間（タイマー）')}${box(cnt('S'), 'Sランク')}${box(cnt('A'), 'Aランク')}${box(`${advU}<small>/${SG.UNITS.filter(u => SG.UNIT[SG.advId(u.id)]).length}</small>`, '応用モード解放')}${box(advP, '応用モードのプレイ')}${box(S.lv.days + '日', 'ログイン日数')}</div>
         <div class="sub" style="margin:12px 0 6px">教科ごとのプレイ回数</div>
         ${bySub.map(x => `<div class="wa"><span class="nm">${x.sb.name}</span><div class="bar"><i style="width:${Math.max(2, x.k / mx * 100)}%;background:${subColor(x.sb.id)}"></i></div><span class="pc">${x.k}</span></div>`).join('')}`,
       buttons: [{ label: 'とじる', cls: 'primary' }] });
@@ -4017,7 +4025,7 @@
     modal({
       title: 'プロフィール',
       body: `<label class="field"><span>ニックネーム（本名は入れないでね）</span><input class="input" name="nm" maxlength="12" value="${esc(p.name)}"></label>
-        <div class="field"><span>学年</span>${opt('grade', [[7, '小学生'], [1, '中1'], [2, '中2'], [3, '中3']])}</div>
+        <div class="field"><span>学年</span>${opt('grade', [[7, '小学生'], [1, '中1'], [2, '中2'], [3, '中3'], [8, '高校']])}</div>
         <div class="field"><span>性別</span>${opt('gender', GENDERS)}</div>
         <div class="field"><span>塾・家庭教師</span>${opt('juku', JUKU)}</div>
         <p class="err" style="color:var(--ng);font-weight:700;margin:0" role="alert"></p>`,
