@@ -3,10 +3,12 @@
   'use strict';
   const esc = SG.esc, fmt = SG.fmt, R = SG.rnd;
   const app = document.getElementById('app');
-  const VERSION = '1.3.0';
+  const VERSION = '1.4.0';
   // Android アプリ（Capacitor）の中で動いているとき。アプリ専用の機能は nat() で呼ぶ
   const NATIVE = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform() && typeof window.Capacitor.nativePromise === 'function');
   const nat = (plugin, method, opt) => window.Capacitor.nativePromise(plugin, method, opt || {});
+  // Windows アプリ（windows/ の Electron）の中で動いているとき
+  const WINAPP = / Electron\//.test(navigator.userAgent);
   // インターネットにつながっているか（アプリでは端末の知らせ、ブラウザでは navigator.onLine）
   let netOn = navigator.onLine !== false, netNat = false;
   function online() { return netOn; }
@@ -686,9 +688,12 @@
   // ブラウザでは Web Speech API、Android アプリでは StudyGo プラグイン（端末の読み上げ・音声認識）を使う
   const SPK = (() => {
     const syn = window.speechSynthesis;
-    const SRc = window.SpeechRecognition || window.webkitSpeechRecognition;
-    let voices = [], tok = 0;
-    const loadV = () => { try { voices = (syn.getVoices() || []).filter(v => /^en[-_]/i.test(v.lang)); } catch (e) { voices = []; } };
+    // Windows アプリの中のブラウザには音声認識のサーバーがないので、マイクは使わない（キーボードで答える）
+    const SRc = WINAPP ? null : window.SpeechRecognition || window.webkitSpeechRecognition;
+    // Android のブラウザは、続けて聞く設定だと同じ言葉が何度も入るので、1回ずつ聞く（面接）
+    const DROID = /Android/i.test(navigator.userAgent);
+    let voices = [], voicesJa = [], anyV = false, tok = 0;
+    const loadV = () => { try { const all = syn.getVoices() || []; anyV = all.length > 0; voices = all.filter(v => /^en[-_]/i.test(v.lang)); voicesJa = all.filter(v => /^ja/i.test(v.lang)); } catch (e) { voices = []; voicesJa = []; } };
     if (syn) { loadV(); try { syn.addEventListener('voiceschanged', loadV); } catch (e) { /* 古いブラウザ */ } }
     const FEM = /female|samantha|zira|susan|karen|moira|tessa|victoria|allison|ava|serena|fiona|aria|jenny|libby|sonia|michelle/i;
     const MAL = /\bmale\b|daniel|alex|fred|david|mark|guy|ryan|george|aaron|arthur|thomas|eric/i;
@@ -699,33 +704,35 @@
       if (who === 'f') return pool.find(v => FEM.test(v.name)) || pool[0];
       return pool[0];
     }
-    const canSay = () => NATIVE || !!(syn && typeof window.SpeechSynthesisUtterance === 'function');
+    // 日本語：声の一覧があるのに日本語の声がないとき（Windows 7 など）は、読み上げを使わない
+    const canSay = lang => NATIVE || !!(syn && typeof window.SpeechSynthesisUtterance === 'function' && !(lang === 'ja' && anyV && !voicesJa.length));
+    const jaVoice = () => voicesJa.find(v => /nanami|keita|google|natural|kyoko|o-ren/i.test(v.name)) || voicesJa[0] || null;
     const canHear = () => NATIVE || !!SRc;
-    function say(text, who) {
+    function say(text, who, lang) {
       return new Promise(res => {
-        const pitch = who === 'm' ? 0.85 : who === 'f' ? 1.12 : 1;
-        if (NATIVE) { nat('StudyGo', 'speak', { text, pitch, rate: 0.9 }).then(r => res(!!(r && r.ok)), () => res(false)); return; }
+        const ja = lang === 'ja-JP'; const pitch = who === 'm' ? 0.85 : who === 'f' ? 1.12 : 1;
+        if (NATIVE) { nat('StudyGo', 'speak', { text, pitch, rate: ja ? 1 : 0.9, lang: lang || 'en-US' }).then(r => res(!!(r && r.ok)), () => res(false)); return; }
         try {
-          const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = 0.9;
-          const v = voiceFor(who); if (v) u.voice = v;
+          const u = new SpeechSynthesisUtterance(text); u.lang = lang || 'en-US'; u.rate = ja ? 1 : 0.9;
+          const v = ja ? jaVoice() : voiceFor(who); if (v) u.voice = v;
           // 男女で同じ声しかないときは、声の高さで区別する
-          if (!v || voiceFor('m') === voiceFor('f')) u.pitch = pitch;
+          if (!ja && (!v || voiceFor('m') === voiceFor('f'))) u.pitch = pitch;
           let end = false; const fin = ok => { if (!end) { end = true; clearTimeout(t); res(ok); } };
           u.onend = () => fin(true); u.onerror = e => fin(e && (e.error === 'interrupted' || e.error === 'canceled'));
-          const t = setTimeout(() => fin(true), 3000 + text.length * 110); // onend が来ない端末のため
+          const t = setTimeout(() => fin(true), 3000 + text.length * (ja ? 330 : 110)); // onend が来ない端末のため
           syn.speak(u);
         } catch (e) { res(false); }
       });
     }
     function stopSay() { tok++; if (NATIVE) nat('StudyGo', 'stopSpeak').catch(() => {}); else if (syn) { try { syn.cancel(); } catch (e) { /* なし */ } } }
     // lines: [[話す人, 'f'|'m'|'n', 英文]]。とちゅうで止めたら false、再生できなかったら 'fail'
-    async function play(lines, onLine) {
+    async function play(lines, onLine, lang) {
       stopSay(); const my = tok;
       for (let i = 0; i < lines.length; i++) {
         if (my !== tok) return false;
         if (onLine) onLine(i);
-        if (lines[i][1] === 'n' && i) await new Promise(r => setTimeout(r, 700));
-        const ok = await say(lines[i][2], lines[i][1]);
+        if (lines[i][1] === 'n' && i && !lang) await new Promise(r => setTimeout(r, 700));
+        const ok = await say(lines[i][2], lines[i][1], lang);
         if (my !== tok) return false;
         if (!ok) return 'fail';
         await new Promise(r => setTimeout(r, 380));
@@ -733,17 +740,18 @@
       return my === tok;
     }
     let partial = null;
-    function listen(cb) {
+    function listen(cb, o) {
+      const lang = (o && o.lang) || 'en-US', ja = lang === 'ja-JP', sp = ja ? '' : ' ';
       if (NATIVE) {
         let done = false; partial = t => { if (!done) cb.onText(t); };
-        nat('StudyGo', 'listen', { lang: 'en-US' }).then(r => { if (done) return; done = true; partial = null; cb.onEnd(r || {}); }, () => { if (done) return; done = true; partial = null; cb.onEnd({ error: 'error' }); });
+        nat('StudyGo', 'listen', { lang }).then(r => { if (done) return; done = true; partial = null; cb.onEnd(r || {}); }, () => { if (done) return; done = true; partial = null; cb.onEnd({ error: 'error' }); });
         return { stop() { nat('StudyGo', 'stopListen', {}).catch(() => {}); }, abort() { done = true; partial = null; nat('StudyGo', 'stopListen', { cancel: true }).catch(() => {}); } };
       }
-      const r = new SRc(); r.lang = 'en-US'; r.interimResults = true; r.continuous = true; r.maxAlternatives = 1;
+      const r = new SRc(); r.lang = lang; r.interimResults = true; r.continuous = !(ja && DROID); r.maxAlternatives = 1;
       let fin = '', inter = '', confs = [], err = '', done = false;
       r.onresult = e => {
         fin = ''; inter = ''; confs = [];
-        for (let i = 0; i < e.results.length; i++) { const x = e.results[i]; if (x.isFinal) { fin += x[0].transcript + ' '; if (x[0].confidence) confs.push(x[0].confidence); } else inter += x[0].transcript + ' '; }
+        for (let i = 0; i < e.results.length; i++) { const x = e.results[i]; if (x.isFinal) { fin += x[0].transcript + sp; if (x[0].confidence) confs.push(x[0].confidence); } else inter += x[0].transcript + sp; }
         cb.onText((fin + inter).replace(/\s+/g, ' ').trim());
       };
       r.onerror = e => { err = (e && e.error) || 'error'; };
@@ -960,9 +968,34 @@
     { id: 'light', name: '白×青', c: ['#eef2f9', '#ffffff', '#2468e0'] },
     { id: 'pink', name: '白×ピンク', c: ['#fcf1f6', '#ffffff', '#d9457f'] }
   ];
+  // 色をまぜる CSS（color-mix）が使えない古いブラウザ（Windows 7・8 の Chrome 109、Windows アプリ）では、計算した色に置きかえる
+  const CMIX = (() => {
+    let ok = true; try { ok = CSS.supports('color', 'color-mix(in srgb, red 50%, blue)'); } catch (e) { ok = false; }
+    if (ok) return { css: s => s, apply() {} };
+    let list = null, now = '', root = null;
+    const rgba = s => {
+      s = String(s).trim(); let m = /^var\((--[\w-]+)/.exec(s);
+      if (m) { const v = root.getPropertyValue(m[1]).trim(); return rgba(v || root.getPropertyValue('--ac') || '#3d8bff'); }
+      if (s === 'transparent') return [0, 0, 0, 0]; if (s === 'white') return [255, 255, 255, 1]; if (s === 'black') return [0, 0, 0, 1];
+      m = /^#([0-9a-f]{3,8})$/i.exec(s);
+      if (m) { let h = m[1]; if (h.length < 6) h = h.replace(/./g, '$&$&'); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)).concat(h.length > 6 ? parseInt(h.slice(6, 8), 16) / 255 : 1); }
+      m = /^rgba?\(([^)]+)\)/.exec(s); if (m) { const a = m[1].split(/[\s,\/]+/).filter(Boolean).map(parseFloat); return [a[0], a[1], a[2], a[3] === undefined ? 1 : a[3]]; }
+      return [128, 128, 128, 1];
+    };
+    const css = s => {
+      root = getComputedStyle(document.documentElement);
+      return s.replace(/color-mix\(in srgb,\s*((?:var\([^()]*\)|rgba?\([^()]*\)|[^,()]+?))\s+([\d.]+)%\s*,\s*((?:var\([^()]*\)|rgba?\([^()]*\)|[^,()]+?))\s*\)/g, (x, a, p, b) => {
+        const A = rgba(a), B = rgba(b), k = p / 100, al = A[3] * k + B[3] * (1 - k);
+        const c = [0, 1, 2].map(i => (al ? Math.round((A[i] * A[3] * k + B[i] * B[3] * (1 - k)) / al) : 0));
+        return `rgba(${c.join(', ')}, ${Math.round(al * 1000) / 1000})`;
+      });
+    };
+    const scan = (rules, out) => { for (const r of rules) { if (r.cssRules && r.cssRules.length && !r.selectorText) scan(r.cssRules, out); else if (r.style && r.cssText.includes('color-mix(')) out.push([r, r.cssText.slice(r.cssText.indexOf('{') + 1, r.cssText.lastIndexOf('}'))]); } return out; };
+    return { css, apply(id) { if (id === now) return; if (!list) { list = []; for (const sh of document.styleSheets) { try { scan(sh.cssRules, list); } catch (e) { /* 別のサイトの CSS */ } } } if (list.length) now = id; list.forEach(([r, body]) => { r.style.cssText = css(body); }); } };
+  })();
   function applyTheme() {
     const t = THEMES.find(x => x.id === S.settings.theme) || THEMES[0];
-    document.documentElement.dataset.sgt = t.id;
+    document.documentElement.dataset.sgt = t.id; CMIX.apply(t.id);
     const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t.c[0];
     const bar = ['light', 'pink'].includes(t.id) ? 'LIGHT' : 'DARK'; // 上と下のバーの文字・アイコンの色
     if (NATIVE && bar !== barStyle) { barStyle = bar; nat('SystemBars', 'setStyle', { style: bar }).catch(() => {}); }
@@ -1053,10 +1086,11 @@
   // アプリが見えなくなった／もどってきた（ブラウザの visibilitychange と、Android アプリからの知らせの両方で呼ばれる）
   let bgNow = false;
   const appBg = () => document.hidden || bgNow;
-  function appHidden() { if (bgNow) return; bgNow = true; if (spk.mode === 'play') spkStop(); exLeave(); if (goCd) goCd = null; onHide(); flushAll(); }
+  function appHidden() { if (bgNow) return; bgNow = true; if (spk.mode === 'play') spkStop(); miPause(); exLeave(); if (goCd) goCd = null; onHide(); flushAll(); }
   function appShown() {
     if (!bgNow) return; bgNow = false;
     if (me && cur.name === 'examResult') { const r = S.exam.res.find(y => y.rid === cur.p.rid); if (r && r.nb) { delete r.nb; save(); } }
+    miResume();
     if (me && cur.name === 'goNext') render(); // 自動スタートのカウントダウンは止めて、自分で始めてもらう
     onShow();
   }
@@ -1183,7 +1217,7 @@
   const TABS = ['home', 'study', 'exam', 'timer', 'schedule', 'weak'];
   // 新しい版のアプリが届いていたら、安全な画面に移るときに読みこみ直す
   let updPending = false;
-  const UPD_BUSY = ['quiz', 'examRun', 'examWarn', 'examIntro', 'goWarn', 'goNext', 'login', 'signup', 'tutorial'];
+  const UPD_BUSY = ['quiz', 'examRun', 'examWarn', 'examIntro', 'goWarn', 'goNext', 'mensetsuRun', 'mensetsuRes', 'login', 'signup', 'tutorial'];
   function updReload(next) {
     if (!updPending || examOn() || (quiz && !quiz.done) || document.querySelector('.modal-bg:not(.closing)')) return false;
     if (UPD_BUSY.includes(cur.name) || UPD_BUSY.includes(next || cur.name)) return false;
@@ -1209,6 +1243,7 @@
     if (examOn() && cur.name === 'examRun') { toast('テスト中はもどれないよ'); return true; }
     if (cur.name === 'tutorial') { if (tut && tut.step > 0) { tut.step--; render(); return true; } return false; }
     const q = cur.name === 'quiz' && app.querySelector('[data-act="quit"]'); if (q) { q.click(); return true; }
+    const mq = (cur.name === 'mensetsuRun' && app.querySelector('[data-act="miQuit"]')) || (cur.name === 'mensetsuRes' && app.querySelector('[data-act="miDone"]')); if (mq) { mq.click(); return true; }
     const bb = app.querySelector('.topbar [data-act="back"]'); if (bb) { bb.click(); return true; }
     if (hist.length) { back(); return true; }
     if (me && cur.name !== 'home') { const t = tabOf(cur.name); go(TABS.includes(t) && t !== cur.name ? t : 'home'); return true; }
@@ -1217,7 +1252,7 @@
   function back() { const prev = hist.pop(); if (!prev) { go('home'); return; } if (cur.name === 'quiz' && quiz && !quiz.done) { hist.push(prev); confirmQuit(() => { quiz = null; hist.pop(); cur = prev; navHint = 'pop'; render(); }); return; } cur = prev; navHint = 'pop'; render(); window.scrollTo(0, 0); }
 
   const NAV = [['home', 'ホーム', 'home'], ['study', '勉強', 'book'], ['timer', 'タイマー', 'timer'], ['schedule', 'スケジュール', 'cal'], ['weak', '苦手', 'chart']];
-  const tabOf = n => ({ couple: 'timer', coupleIntro: 'timer', understand: 'study', quiz: 'study', result: 'study', weakUnit: 'weak', profile: 'home', examIntro: 'exam', examSchool: 'exam', examWarn: 'exam', examRun: 'exam', examResult: 'exam', goWarn: 'exam', goNext: 'exam', goResult: 'exam' }[n] || n);
+  const tabOf = n => ({ couple: 'timer', coupleIntro: 'timer', understand: 'study', quiz: 'study', result: 'study', weakUnit: 'weak', profile: 'home', examIntro: 'exam', examSchool: 'exam', examWarn: 'exam', examRun: 'exam', examResult: 'exam', goWarn: 'exam', goNext: 'exam', goResult: 'exam', mensetsu: 'exam', mensetsuRun: 'exam', mensetsuRes: 'exam' }[n] || n);
   // 「入試」タブは中学3年生だけに出す
   const navList = () => (isG3() ? NAV.slice(0, 2).concat([['exam', '入試', 'exam']], NAV.slice(2)) : NAV);
   function navHtml() {
@@ -1242,6 +1277,7 @@
     else if ((!S.tutorialDone || !S.profile) && cur.name !== 'tutorial' && cur.name !== 'title' && cur.name !== 'terms') cur = { name: 'tutorial', p: {} };
     else if (examOn() && cur.name !== 'examRun') cur = { name: 'examRun', p: {} };
     if (spk.mode !== 'idle' && (cur.name !== 'quiz' || !quiz || quiz.items[quiz.i] !== spk.it)) spkStop();
+    if (mi && !['mensetsuRun', 'mensetsuRes'].includes(cur.name)) miClear(); // 面接の内容は残さない
     glowSync();
     const scr = me && !online() && NET_SCR[cur.name] ? offlineScr : SCREENS[cur.name] || SCREENS.home;
     H = {};
@@ -2140,12 +2176,12 @@
     const pink = o.pink || [];
     o.values.forEach((v, i) => {
       const x = pl + i * bw + 5, w = bw - 10, y = Y(v), h = pt + ih - y;
-      const base = i === n - 1 ? 'var(--ac)' : 'color-mix(in srgb, var(--ac) 55%, var(--bg4))';
+      const base = i === n - 1 ? 'var(--ac)' : CMIX.css('color-mix(in srgb, var(--ac) 55%, var(--bg4))');
       const pv = Math.min(v, pink[i] || 0);
       if (pv > 0 && h > 0.5) {
         // カップルモードで測った時間はピンク（ふつうの時間の上につむ。あいだは2pxあける）
         const yp = Y(v - pv);
-        const cpFill = i === n - 1 ? 'var(--cp)' : 'color-mix(in srgb, var(--cp) 62%, var(--bg4))';
+        const cpFill = i === n - 1 ? 'var(--cp)' : CMIX.css('color-mix(in srgb, var(--cp) 62%, var(--bg4))');
         if (pt + ih - yp > 2.5) { b += bar(x, w, pt + ih, yp, base, false); b += bar(x, w, yp - 2, y, cpFill, true); } else b += bar(x, w, pt + ih, y, cpFill, true);
       } else if (h > 0.5) b += bar(x, w, pt + ih, y, base, true);
       b += `<text class="axis-t" x="${x + w / 2}" y="${Hh - 7}" text-anchor="middle">${esc(o.labels[i])}</text>`;
@@ -2691,9 +2727,9 @@
 
   // ================= オフラインのときに使えない機能 =================
   // スタディーズ・アンダースタンド・カップルモード（とそのタイマー）・入試タブ・苦手タブ
-  const NET_SCR = { understand: 'アンダースタンド', weak: '苦手', weakUnit: '苦手', exam: '入試', examIntro: '入試', examSchool: '入試', examWarn: '入試', examResult: '入試', goWarn: '入試', goResult: '入試', couple: 'カップルモード', coupleIntro: 'カップルモード' };
+  const NET_SCR = { understand: 'アンダースタンド', weak: '苦手', weakUnit: '苦手', exam: '入試', examIntro: '入試', examSchool: '入試', examWarn: '入試', examResult: '入試', goWarn: '入試', goResult: '入試', mensetsu: '入試', couple: 'カップルモード', coupleIntro: 'カップルモード' };
   // オフラインになっても、とちゅうのテストや問題はそのまま続けられる（画面をかきかえない）
-  const NET_KEEP = ['quiz', 'examRun', 'goNext', 'tutorial', 'title', 'login', 'signup', 'terms'];
+  const NET_KEEP = ['quiz', 'examRun', 'goNext', 'mensetsuRun', 'mensetsuRes', 'tutorial', 'title', 'login', 'signup', 'terms'];
   function netSet(v, src) {
     if (src === 'nat') netNat = true; else if (netNat) return; // アプリでは端末の知らせを使う
     v = !!v; if (v === netOn) return; netOn = v;
@@ -3203,6 +3239,7 @@
     const body = `${fuwa(talk, 'fight')}
       ${goalCard}
       ${goSection()}
+      ${miCard()}
       ${infoHtml}
       ${examAnalysis()}
       ${cats.map(c => { const list = EXAMS.filter(ex => (ex.cat || 'mock') === c.id); return list.length ? `<div class="sec-title xcat-t" id="xcat-${c.id}">${ICON.exam}${c.t}${rec && rec.cat === c.id ? '<span class="tag xs-recx">おすすめ</span>' : ''}</div>${c.id === 'pub' ? '<p class="sub xcat-sub">公立高校の入試の形に合わせた問題だよ。</p>' : ''}${list.map(xCard).join('')}` : ''; }).join('')}
@@ -3218,6 +3255,7 @@
         xiGoal() { xi = null; go('examIntro', { step: 0 }); },
         xiTips() { xi = null; go('examIntro', { step: 2 }); },
         sch(b) { beep('tap'); go('examSchool', { slot: +b.dataset.slot }); },
+        mi() { beep('tap'); go('mensetsu'); },
         toCat(b) { const el = document.getElementById('xcat-' + b.dataset.c); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
       }
     };
@@ -3910,6 +3948,312 @@
     };
   }
 
+  // ================= 面接テスト（入試タブ・Beta） =================
+  // 面接官の質問に、マイク（日本語の音声入力）かキーボードで答える20分の練習。質問と採点は js/data/mensetsu.js・js/mensetsu.js
+  // ★ 答え・点数はどこにも記録しない：mi（メモリの中だけ）に置き、S に入れたり save() したりしないこと。画面を閉じると消える
+  let mi = null;
+  let miAsked = []; // 前に出た質問の番号（つぎの練習で、ちがう質問から出すため。アプリを閉じると消える）
+  const miPref = { voice: true };
+  const miOn = () => !!(mi && !mi.res && cur.name === 'mensetsuRun');
+  const miClock = () => (mi ? mi.acc + (mi.run ? Date.now() - mi.run : 0) : 0);
+  const miGen = i => SG.MEN_GEN[i];
+  const MI_HOLD = 60000; // この時間だれも話さなければ、マイクを止める
+  const miPick = a => a[Math.floor(Math.random() * a.length)];
+  const miRank = v => (v >= 45 ? ['S', 'とてもよく話せています！'] : v >= 40 ? ['A', 'しっかり答えられています'] : v >= 32 ? ['B', 'あと一歩で、もっとよくなります'] : v >= 22 ? ['C', '答えに具体的な話を足してみよう'] : ['D', 'まずは「〜です」で言い切る練習から']);
+  const miMicState = () => ({ on: false, auto: false, rec: null, base: '', cur: '', first: 0, last: 0, used: false, ok: false, stopping: false, wait: null, re: null });
+
+  // ---------- 入試タブのカード ----------
+  function miCard() {
+    return `<div class="sec-title" id="xmi">${ICON.mic}面接テスト<span class="beta">Beta</span></div>
+      <article class="card mi-card">
+        <div class="mi-ct"><span class="mi-cf">${miFace()}</span><div class="grow"><h2 class="xc-t">【高校入試 面接テスト】</h2><div class="meta"><span class="tag">${SG.men.TOTAL_MIN}分</span><span class="tag">50点満点</span><span class="tag">質問${SG.MEN_Q.length}問から</span><span class="tag ac">何回でも</span></div></div></div>
+        <p class="sub">面接官の質問に、声で答える練習だよ。短く答えると、面接官が具体的に聞いてくるよ。答えはどこにも記録されないから、安心して練習してね。</p>
+        <button class="btn primary block" data-act="mi">${ICON.mic}面接テストへ</button>
+      </article>`;
+  }
+  // 面接官（メガネとネクタイのふわりん）
+  const MI_TIE = '<g stroke-linejoin="round"><path d="M38.6 78.5l5.4-1.6 5.4 1.8-3 4.6h-5z" fill="#2b5fc4" stroke="#173a80" stroke-width="1"/><path d="M41.4 83.3h5l3.2 12-5.8 4.6-5.6-4.8z" fill="#3d7bea" stroke="#173a80" stroke-width="1"/><path d="M40.6 88.6l7.6 2.6M39.6 93l9 3" stroke="#9cc0ff" stroke-width="1.3" fill="none"/></g>';
+  function miFace() { return `<span class="mi-face" role="img" aria-label="面接官"><img src="${faceSrc('normal')}" alt=""><svg viewBox="0 0 100 100" aria-hidden="true">${ACCS.glasses}${MI_TIE}</svg></span>`; }
+  function miPlanHtml(now, ms) {
+    return `<div class="mi-plan" role="img" aria-label="${SG.MEN_GEN.map(g => `${g.short}${g.min}分`).join('、')}">${SG.MEN_GEN.map((g, i) => `<span class="${now === undefined ? '' : i < now ? 'done' : i === now ? 'on' : ''}" style="flex:${g.min}"><i>${now === i && ms !== undefined ? '<u data-mi="gbar"></u>' : ''}</i></span>`).join('')}</div>`;
+  }
+
+  // ---------- 面接の説明 ----------
+  function mensetsu() {
+    if (!isG3()) return examScr();
+    const mic = SPK.canHear() && !spkNoMic, can = SPK.canSay('ja');
+    const body = `${fuwa('面接は、声に出して練習するのがいちばん…。何回でも受けられるから、まちがえても大丈夫だよ…', 'fight')}
+      <section class="card mi-intro">
+        <h2>${ICON.timer}20分の流れ（目安）</h2>
+        ${miPlanHtml()}
+        <ol class="mi-gens">${SG.MEN_GEN.map((g, i) => `<li><b>${i + 1}</b><span>${esc(g.name)}</span><small>${g.min}分</small></li>`).join('')}</ol>
+        <p class="sub">答えの長さで、質問の数は変わります。とちゅうで20分をこえたときは、そのジャンルが終わったところで面接も終わります。</p>
+      </section>
+      <section class="card mi-rule">
+        <h2>${ICON.bulb}はみでの法則</h2>
+        <div class="mi-hmd"><div><b>は</b><span>はい！</span></div><div><b>み</b><span>短く</span></div><div><b>で</b><span>です</span></div></div>
+        <div class="mi-ex"><p class="q"><small>面接官</small>部活動は何をしていましたか？</p><p class="a"><small>あなた</small><b>はい！</b>サッカー部<b>です</b>。</p><p class="q"><small>面接官</small>「サッカー部」ですね。活動の中で、いちばん大変だったことを具体的に教えてください。</p></div>
+        <p class="sub">短く答えると、面接官は「もっと知りたい」と思って具体的に聞いてきます。話したいことを聞いてもらえるので、面接が有利に進みます。この面接官も、短い答えには具体的に聞き返します。</p>
+      </section>
+      <section class="card">
+        <h2>${ICON.check}評価のしかた（合計50点）</h2>
+        <ul class="mi-crit">
+          <li><b>${SG.men.NAME.t}</b><span>ていねいな言葉で、最後まで言えているか</span><em>15点</em></li>
+          <li><b>${SG.men.NAME.s}</b><span>理由・出来事・数字などが入っているか</span><em>20点</em></li>
+          <li><b>${SG.men.NAME.r}</b><span>聞かれたことに答えているか</span><em>15点</em></li>
+        </ul>
+        <p class="sub">はみでの法則を使ったかどうかは、点数に入りません。短く答えても、そのあと具体的に答えられれば、はじめから長く答えたときと同じように採点します。</p>
+      </section>
+      <section class="card mi-care">
+        <h2>${ICON.lock}この面接の決まり</h2>
+        <ul>
+          <li><b>答えも点数も、記録しません。</b>結果の画面を閉じると、すべて消えます。</li>
+          <li>名前・住所・電話番号などは、話さないでください。</li>
+          ${mic ? '<li>マイクを使うと、声を文字にするために、ブラウザやスマホの音声認識サービス（Google・Apple など）に声が送られることがあります。気になるときは、キーボードで答えてください。</li>' : ''}
+          <li>Beta版です。採点は、言葉や文の形から計算した目安で、本当の面接の合否とは関係ありません。先生や家の人との練習も大切にしてください。</li>
+        </ul>
+      </section>
+      ${can ? `<button class="xcheck ${miPref.voice ? 'on' : ''}" data-act="voice" aria-pressed="${miPref.voice}"><i>${ICON.check}</i><span>質問を声で読み上げる</span></button>` : `<div class="spk-note">${ICON.alert}<span>この端末では日本語の読み上げが使えないので、質問は文字で出ます</span></div>`}
+      ${mic ? '' : `<div class="spk-note">${ICON.alert}<span>${miNoMicTxt()}</span></div>`}
+      <button class="btn primary block xstart" data-act="start">${ICON.play}面接を始める</button>`;
+    return {
+      html: layout({ title: '面接テスト <span class="beta">Beta</span>', back: true, body }), docTitle: '面接テスト',
+      h: { voice() { miPref.voice = !miPref.voice; beep('tap'); render(); }, start() { miStart(); } }
+    };
+  }
+  const miNoMicTxt = () => (WINAPP ? 'Windows 版では、答えをキーボードで入力してください。Windows 10・11 では、入力らんをクリックしてから「Windows キー ＋ H」を押すと、声でも入力できます。' : spkNoMic ? 'マイクが使えないみたい…。キーボードで答えを入力してね。' : 'このブラウザは音声入力に対応していないので、キーボードで答えを入力してね。');
+
+  // ---------- 面接の進行 ----------
+  function miStart() {
+    if (!me || !isG3()) return;
+    mi = { g: 0, plan: SG.men.plan(miAsked), sets: [], acc: 0, run: Date.now(), phase: 'say', ask: null, text: '', at: 0, line: '', mic: miMicState(), by: 'key', iv: null, tok: 0, res: null, over: false, pause: false, hint: false };
+    spkStop(); beep('start');
+    const n = SG.men.next(mi, 0);
+    go('mensetsuRun', {}, { replace: true });
+    clearInterval(mi.iv); mi.iv = setInterval(miTick, 250);
+    miAskNew(n, ['それでは、面接を始めます。よろしくお願いします。', miGen(0).say]);
+  }
+  // 新しい質問
+  function miAskNew(n, pre) {
+    const q = SG.men.byId(n.id); mi.g = n.g;
+    mi.sets.push({ id: q.id, turns: [] });
+    if (!miAsked.includes(q.id)) miAsked.push(q.id); if (miAsked.length > 30) miAsked.splice(0, miAsked.length - 30);
+    mi.ask = { q: q.q, ty: q.ty, main: true };
+    miSpeak(pre || [], q.q);
+  }
+  // pre（あいづち・ジャンルの紹介）を言ってから質問を読む。読み上げを使わないときは、文字だけを出して答えを待つ
+  function miSpeak(pre, qText, then) {
+    const my = ++mi.tok; const voice = miPref.voice && SPK.canSay('ja');
+    mi.text = ''; mi.by = 'key'; mi.phase = 'say'; mi.pre = pre; mi.hint = false; mi.line = pre.concat(qText || []).join(' ');
+    const m = mi.mic; m.base = ''; m.cur = ''; m.first = 0; m.last = 0; m.used = false;
+    render(); window.scrollTo(0, 0);
+    const done = () => { if (!mi || mi.tok !== my || mi.pause) return; if (then) then(); else miReady(); };
+    if (!voice) { setTimeout(done, then ? 1600 : 250); return; }
+    SPK.play(pre.concat(qText || []).map(t => ['面接官', 'n', t]), null, 'ja-JP').then(r => { if (r !== false) done(); });
+  }
+  // 質問を言い終わった → 答えを待つ
+  function miReady() {
+    if (!mi || mi.phase !== 'say') return;
+    mi.phase = 'ans'; mi.at = Date.now(); render();
+    if (mi.mic.auto && SPK.canHear() && !spkNoMic) miMicOn();
+  }
+  function miSkipSay() { if (mi && mi.phase === 'say') { mi.tok++; SPK.stopSay(); mi.phase = 'ans'; mi.at = Date.now(); } }
+  function miSubmit() {
+    if (!mi || mi.phase === 'wait' || mi.phase === 'end') return;
+    miSkipSay();
+    if (mi.mic.on) { mi.phase = 'wait'; miMicOff(true); render(); } else miCommit();
+  }
+  function miCommit() {
+    if (!mi || !mi.sets.length) return;
+    const ta = app.querySelector('#miAns'); if (ta) mi.text = ta.value;
+    const m = mi.mic; const set = mi.sets[mi.sets.length - 1]; const q = SG.men.byId(set.id);
+    const t = { ask: mi.ask.q, ty: mi.ask.ty, a: String(mi.text || '').trim().slice(0, 1200), by: m.used ? 'mic' : 'key', sec: m.first ? (m.last - m.first) / 1000 : 0, wait: m.first && mi.at ? Math.max(0, (m.first - mi.at) / 1000) : 0 };
+    if (mi.ask.fi !== undefined) t.fi = mi.ask.fi; if (mi.ask.no) t.no = true;
+    set.turns.push(t); mi.text = ''; beep('tap');
+    const k = SG.men.kind(q, t.a); const none = ['none', 'junk', 'dunno'].includes(k);
+    // はみでの法則で短く答えたとき → 具体的に聞く
+    const f = set.turns.length > 1 && miClock() >= SG.men.TOTAL_MIN * 60000 ? null : SG.men.follow(q, set.turns); // 20分をこえていたら、聞き返すのは1回まで
+    if (f) { mi.ask = { q: f.q, ty: f.ty, fi: f.fi, no: f.no, main: false }; miSpeak([f.no ? 'わかりました。' : miPick(['なるほど。', 'ありがとうございます。', 'そうなのですね。'])], f.q); return; }
+    const n = SG.men.next(mi, miClock());
+    if (n.t === 'end') { miEnd(n.over); return; }
+    const pre = [none ? 'わかりました。では、次の質問です。' : miPick(['ありがとうございます。', 'よくわかりました。', 'はい、ありがとうございます。'])];
+    if (n.g !== mi.g) pre.push(miGen(n.g).say);
+    miAskNew(n, pre);
+  }
+  function miEnd(over) {
+    mi.over = over; mi.phase = 'end'; mi.ask = null;
+    mi.acc = miClock(); mi.run = 0;
+    miSpeak([over ? '時間になりましたので、' + 'これで面接を終わります。ありがとうございました。' : 'これで面接を終わります。ありがとうございました。'], '', miResult);
+    mi.phase = 'end'; render();
+  }
+  function miResult() {
+    if (!mi) return;
+    miMicOff(false); SPK.stopSay(); clearInterval(mi.iv);
+    mi.acc = miClock(); mi.run = 0;
+    const sets = mi.sets.filter(s => s.turns.length);
+    if (!sets.length) { miQuit(); return; }
+    mi.sets = sets; mi.res = SG.men.total(sets); mi.open = {};
+    beep('done'); go('mensetsuRes', {}, { replace: true });
+  }
+  // 面接の内容をすべて消す
+  function miClear() { if (!mi) return; clearInterval(mi.iv); clearTimeout(mi.mic.wait); clearTimeout(mi.mic.re); if (mi.mic.rec) mi.mic.rec.abort(); if (!mi.res) SPK.stopSay(); mi = null; }
+  function miQuit() { miClear(); hist = []; cur = { name: 'exam', p: {} }; navHint = 'pop'; render(); window.scrollTo(0, 0); }
+  function miTick() {
+    if (!mi || cur.name !== 'mensetsuRun') return;
+    const ms = miClock(), left = SG.men.TOTAL_MIN * 60000 - ms;
+    const c = app.querySelector('[data-mi="left"]'); if (c) { c.textContent = left >= 0 ? exClock(left) : '+' + exClock(-left - 999); const w = c.closest('.xclock'); if (w) w.classList.toggle('low', left < 60000); }
+    const b = app.querySelector('[data-mi="gbar"]'); if (b) { const e = SG.men.ENDS[mi.g], s = e - miGen(mi.g).min; b.style.width = Math.max(4, Math.min(100, (ms / 60000 - s) / (e - s) * 100)) + '%'; }
+    const m = mi.mic;
+    if (m.on && !mi.pause && Date.now() - Math.max(m.last, m.t0 || 0) > MI_HOLD) { miMicOff(false); toast('声が聞こえないので、マイクを止めたよ'); render(); }
+    if (mi.phase === 'ans' && !mi.hint && !mi.text && Date.now() - mi.at > 25000) { mi.hint = true; const h = app.querySelector('.mi-hint'); if (h) h.classList.add('on'); }
+  }
+  // アプリを離れたとき（電話など）は止めて、もどったら続きから
+  function miPause() {
+    if (!miOn() || mi.pause) return;
+    mi.pause = true; mi.acc = miClock(); mi.run = 0; mi.wasMic = mi.mic.on;
+    if (mi.phase === 'say' || mi.phase === 'end') { mi.tok++; SPK.stopSay(); }
+    if (mi.mic.on && !NATIVE) miMicOff(false);
+  }
+  function miResume() {
+    if (!miOn() || !mi.pause) return;
+    mi.pause = false;
+    if (mi.phase === 'end') { miResult(); return; }
+    mi.run = Date.now(); toast('面接を、続きから始めるよ');
+    if (mi.phase === 'wait') { miCommit(); return; }
+    if (mi.phase === 'say') { miSpeak([], mi.ask.q); return; }
+    mi.at = Date.now(); render();
+  }
+
+  // ---------- マイク（日本語の音声入力） ----------
+  const miJoin = (a, b) => { a = String(a || '').trim(); b = String(b || '').trim(); if (!a || !b) return a || b; return a + (/[。、！？!?]$/.test(a) ? '' : /(です|ます|でした|ました|ません|ください|はい)$/.test(a) ? '。' : '') + b; };
+  function miShow() {
+    if (!mi) return; mi.text = miJoin(mi.mic.base, mi.mic.cur);
+    const ta = app.querySelector('#miAns'); if (ta) { ta.value = mi.text; ta.scrollTop = ta.scrollHeight; } miBtn();
+  }
+  function miBtn() { const b = app.querySelector('[data-act="miSend"]'); if (!b || !mi) return; const has = !!String(mi.text || '').trim(); b.classList.toggle('primary', has || mi.mic.on); b.innerHTML = has || mi.mic.on ? `${ICON.check}答え終わる` : '答えずに次へ'; }
+  function miMicOn() {
+    if (!mi || mi.mic.on || !SPK.canHear() || spkNoMic || mi.phase === 'wait' || mi.phase === 'end') return;
+    miSkipSay();
+    const m = mi.mic; const ta = app.querySelector('#miAns'); if (ta) mi.text = ta.value;
+    m.on = true; m.stopping = false; m.base = mi.text || ''; m.cur = ''; m.t0 = Date.now(); m.fail = 0;
+    render(); miMicRun();
+  }
+  function miMicRun() {
+    const M = mi, m = mi.mic; let got = false;
+    m.rec = SPK.listen({
+      onText(t) { if (mi !== M || !t) return; got = true; m.ok = true; m.used = true; m.auto = true; const now = Date.now(); if (!m.first) m.first = now; m.last = now; m.cur = t; miShow(); },
+      onEnd(r) {
+        if (mi !== M) return; r = r || {}; m.rec = null;
+        const txt = r.text || m.cur;
+        if (txt) { if (!m.first) { m.first = m.last = Date.now(); } m.used = true; m.ok = true; m.auto = true; m.base = miJoin(m.base, txt); m.cur = ''; miShow(); }
+        const e = r.error || '';
+        if (m.stopping) { clearTimeout(m.wait); m.stopping = false; m.on = false; if (mi.phase === 'wait' && !mi.pause) miCommit(); else render(); return; }
+        if (!m.on) return;
+        const bad = /not-allowed|service-not-allowed|audio-capture|unavailable/.test(e);
+        if (bad || e === 'network') {
+          m.on = false;
+          if (bad && !m.ok) { spkNoMic = true; m.auto = false; toast('マイクが使えないみたい…キーボードで答えを入力してね'); } else if (bad) toast('もう一度、マイクをタップしてね'); else { m.auto = false; toast('音声入力につながらなかったよ…キーボードで答えてね'); }
+          render(); return;
+        }
+        if (mi.pause) { m.on = false; return; }
+        // 話のとちゅうで聞き取りが終わったら、つづけて聞く
+        m.fail = got || txt ? 0 : (m.fail || 0) + 1;
+        if (m.fail > 6) { m.on = false; toast('声が聞き取れなかったよ…マイクをタップして、もう一度話してね'); render(); return; }
+        m.re = setTimeout(() => { if (mi === M && m.on && !m.stopping && !mi.pause) miMicRun(); }, e ? 400 : 120);
+      }
+    }, { lang: 'ja-JP' });
+  }
+  // send：聞き取りの結果を待ってから、答えを出す
+  function miMicOff(send) {
+    if (!mi) return; const m = mi.mic; clearTimeout(m.re);
+    if (!m.on) return;
+    if (!send) { if (m.rec) m.rec.abort(); m.rec = null; m.on = false; if (m.cur) { m.base = miJoin(m.base, m.cur); m.cur = ''; mi.text = m.base; } return; }
+    if (!m.rec) { m.on = false; if (mi.phase === 'wait') setTimeout(miCommit, 0); return; }
+    m.stopping = true; m.rec.stop(); const M = mi;
+    m.wait = setTimeout(() => { if (mi !== M || !m.stopping) return; if (m.rec) m.rec.abort(); m.rec = null; m.stopping = false; m.on = false; if (m.cur) { m.base = miJoin(m.base, m.cur); m.cur = ''; } mi.text = m.base; if (mi.phase === 'wait' && !mi.pause) miCommit(); else render(); }, 2500);
+  }
+
+  // ---------- 面接中の画面 ----------
+  function mensetsuRun() {
+    if (!mi || mi.res) { cur = { name: 'mensetsu', p: {} }; return mensetsu(); }
+    const m = mi.mic, say = mi.phase === 'say', end = mi.phase === 'end', wait = mi.phase === 'wait';
+    const left = SG.men.TOTAL_MIN * 60000 - miClock(); const g = miGen(mi.g); const no = mi.sets.length;
+    const mic = SPK.canHear() && !spkNoMic; const has = !!String(mi.text || '').trim();
+    const top = `<header class="topbar xtop"><div class="xclock${left < 60000 ? ' low' : ''}" role="timer" aria-label="残り時間">${ICON.timer}<b data-mi="left">${left >= 0 ? exClock(left) : '+' + exClock(-left - 999)}</b></div><div class="grow xpos"><b>${esc(g.short)}</b><span>質問 ${no}</span></div><button class="btn sm" data-act="miQuit">${ICON.stop}終わる</button></header>`;
+    const st = end ? 'おつかれさまでした' : wait ? '答えをまとめています…' : say ? '面接官が話しています…' : m.on ? '聞いています…話し終わったら「答え終わる」' : has ? 'つづけて話すときは、マイクをタップ' : 'マイクをタップして、声で答えよう';
+    const body = `<main class="no-nav mi-main">
+      ${miPlanHtml(mi.g, 1)}
+      <section class="mi-stage${say || end ? ' talk' : ''}">
+        ${miFace()}<div class="mi-desk" aria-hidden="true"></div>
+        ${say || end ? '<span class="spk-eq mi-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' : ''}
+      </section>
+      <section class="card mi-q" aria-live="polite">
+        ${mi.pre && mi.pre.length ? `<p class="mi-pre">${mi.pre.map(esc).join(' ')}</p>` : ''}
+        ${mi.ask ? `${mi.ask.main ? '' : `<span class="tag warn mi-dig">${ICON.chev}具体的に</span>`}<h2>${esc(mi.ask.q)}</h2>` : ''}
+        ${mi.ask && !end && miPref.voice && SPK.canSay('ja') ? `<button class="btn ghost sm" data-act="miAgain" ${say || wait ? 'disabled' : ''}>${ICON.vol}もう一度聞く</button>` : ''}
+      </section>
+      ${end ? '' : `<section class="mi-ans">
+        ${mic ? `<div class="spk-mic"><button class="mic-btn${m.on ? ' rec' : ''}" data-act="miMic" aria-label="${m.on ? 'マイクを止める' : 'マイクで答える'}" ${wait ? 'disabled' : ''}>${m.on ? ICON.stop : ICON.mic}</button><div class="spk-st" aria-live="polite">${st}</div></div>` : `<p class="sub mi-nomic">${say ? st : miNoMicTxt()}</p>`}
+        <textarea id="miAns" class="input spk-in" data-in="miIn" rows="4" maxlength="1200" placeholder="${mic ? '話した言葉がここに出るよ（聞きまちがいは直してもOK）' : 'ここに答えを入力（〜です・〜ます で答えよう）'}" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="答え" ${wait ? 'readonly' : ''}>${esc(mi.text || '')}</textarea>
+        <p class="mi-hint${mi.hint ? ' on' : ''}">${ICON.bulb}<span>わからないときは「すみません、わかりません」と答えて大丈夫。だまったままより、ずっといいよ。</span></p>
+        <button class="btn block${has || m.on ? ' primary' : ''}" data-act="miSend" ${wait ? 'disabled' : ''}>${has || m.on ? `${ICON.check}答え終わる` : '答えずに次へ'}</button>
+      </section>`}
+    </main>`;
+    return {
+      html: top + body, docTitle: '面接テスト',
+      h: {
+        miMic() { if (m.on) { miMicOff(true); const s = app.querySelector('.mi-ans .spk-st'); if (s) s.textContent = '声をまとめています…'; } else { beep('tap'); miMicOn(); } },
+        miIn(b) { if (m.on) { if (m.rec) m.rec.abort(); m.rec = null; m.on = false; m.stopping = false; clearTimeout(m.re); clearTimeout(m.wait); m.base = b.value; m.cur = ''; const mb = app.querySelector('.mic-btn'); if (mb) { mb.classList.remove('rec'); mb.innerHTML = ICON.mic; } } mi.text = b.value; if (mi.phase === 'say') miSkipSay(); miBtn(); },
+        miSend() { miSubmit(); },
+        miAgain() { if (m.on) miMicOff(false); const t = mi.text; const my = ++mi.tok; SPK.stopSay(); mi.phase = 'say'; render(); SPK.play([['面接官', 'n', mi.ask.q]], null, 'ja-JP').then(() => { if (mi && mi.tok === my && mi.phase === 'say') { mi.text = mi.text || t; miReady(); } }); },
+        miQuit() {
+          const n = mi.sets.filter(s => s.turns.length).length;
+          if (m.on) { miMicOff(false); render(); }
+          modal({ title: '面接を終わりますか？', body: `<p>${n ? `ここまでに答えた${n}問の結果を見ることができます。「やめる」を選ぶと、結果を出さずに終わります。` : 'まだ答えていないので、結果は出ません。'}</p>`, buttons: (n ? [{ label: '結果を見る', cls: 'primary', act: () => { miResult(); } }] : []).concat([{ label: 'つづける', cls: n ? '' : 'primary' }, { label: 'やめる', cls: 'danger', act: () => { miQuit(); } }]) });
+        }
+      },
+      after() { miTick(); }
+    };
+  }
+
+  // ---------- 結果（この画面を閉じると消える） ----------
+  function mensetsuRes() {
+    if (!mi || !mi.res) { cur = { name: 'mensetsu', p: {} }; return mensetsu(); }
+    const r = mi.res, M = SG.men; const [rk, msg] = miRank(r.sum); const pcs = k => Math.round(r.pt[k] / M.MAX[k] * 100);
+    const adv = M.advice(r.L);
+    const lab = v => (v >= 0.8 ? ['◎', 'ok'] : v >= 0.6 ? ['○', 'ok'] : v >= 0.4 ? ['△', 'warn'] : ['×', 'ng']);
+    const gens = SG.MEN_GEN.map((g, gi) => { const L = r.L.filter((_, i) => M.byId(mi.sets[i].id).g === gi); return { g, n: L.length, v: L.length ? Math.round(sum(L.map(x => x.t * 15 + x.s * 20 + x.r * 15)) / L.length) : null }; });
+    const card = (s, i) => {
+      const q = M.byId(s.id), x = r.L[i], op = !!mi.open[i];
+      const tips = [].concat(x.bad.map(k => M.BADTXT[k]).filter(Boolean).map(t => t.replace(/^[^。]*(答え|言葉|質問)がありました。|^友達と話すときの言葉がまざっていました。|^「えーと」「あの」などが多めでした。/, '')), x.s < 0.8 ? x.miss.slice(0, 2).map(k => M.MISSTXT[k]) : [], x.r < 0.6 && !x.bad.includes('none') ? ['聞かれたことに、まっすぐ答えましょう。質問の言葉をくり返してから話すと、ずれにくくなります。'] : []).filter(Boolean);
+      return `<article class="card mi-r${op ? ' open' : ''}"><button class="mi-rh" data-act="miOpen" data-i="${i}" aria-expanded="${op}"><span class="grow"><small>質問${i + 1}・${esc(miGen(q.g).short)}</small><b>${esc(q.q)}</b></span><span class="mi-mk">${['t', 's', 'r'].map((k, j) => { const [c, cl] = lab(x[k]); return `<i class="${cl}"><small>${['話す', '具体', '合う'][j]}</small>${c}</i>`; }).join('')}</span>${ICON.chev}</button>
+        ${op ? `<div class="mi-rb">${s.turns.map((t, j) => `${j ? `<p class="mi-rq"><span class="tag warn">具体的に</span>${esc(t.ask)}</p>` : ''}<p class="mi-ra${t.a ? '' : ' none'}">${t.a ? esc(t.a) : '（答えなし）'}</p>`).join('')}
+          ${tips.length ? `<ul class="mi-tips">${[...new Set(tips)].slice(0, 3).map(t => `<li>${ICON.bulb}<span>${esc(t)}</span></li>`).join('')}</ul>` : ''}
+          <div class="mi-md"><small>答え方のコツ</small><p>${esc(q.tip)}</p><small>解答例</small><p>${esc(q.ex)}</p></div></div>` : ''}</article>`;
+    };
+    const body = `<section class="card mi-res"><div class="mi-sc"><span class="mi-rk rk${rk}">${rk}</span><div><b>${r.sum}</b><small> / ${r.max}点</small><p>${esc(msg)}</p></div></div>
+        <div class="mi-bars">${['t', 's', 'r'].map(k => `<div><span>${M.NAME[k]}</span><div class="bar"><i style="width:${pcs(k)}%"></i></div><b>${r.pt[k]}<small>/${M.MAX[k]}</small></b></div>`).join('')}</div>
+        <p class="sub">答えた質問 ${r.n}問・面接の時間 ${exDur(mi.acc)}${mi.over ? '（20分をこえたので、ジャンルの終わりで終了）' : ''}</p></section>
+      ${fuwa(r.sum >= 38 ? '堂々と話せていたよ…！この調子で、本番もきっと大丈夫…' : r.sum >= 25 ? 'よくがんばったね…。下のアドバイスを1つだけ意識して、もう一回やってみよう…' : '最初はだれでもむずかしいよ…。「はい！短く・です」から始めれば大丈夫…', r.sum >= 38 ? 'sparkle' : 'smile')}
+      <div class="mi-gone">${ICON.lock}<span>この結果と答えは、どこにも記録していません。<b>この画面を閉じると消えます。</b></span></div>
+      ${adv.length ? `<section class="card"><h2>${ICON.target}次に気をつけること</h2><ul class="mi-tips">${adv.map(t => `<li>${ICON.bulb}<span>${esc(t)}</span></li>`).join('')}</ul></section>` : ''}
+      <section class="card"><h2>${ICON.chart}ジャンル別</h2><div class="mi-bars g">${gens.map(x => `<div><span>${esc(x.g.short)}</span><div class="bar"><i style="width:${x.v === null ? 0 : x.v * 2}%"></i></div><b>${x.v === null ? '<small>なし</small>' : `${x.v}<small>/50</small>`}</b></div>`).join('')}</div></section>
+      <div class="sec-title">答えのふり返り<button class="btn sm ghost mi-all" data-act="miAll">${mi.sets.every((_, i) => mi.open[i]) ? 'すべて閉じる' : 'すべて開く'}</button></div>
+      ${mi.sets.map(card).join('')}
+      <p class="sub mi-foot">Beta版：採点は、言葉や文の形から計算した目安です。はみでの法則を使ったかどうかは、点数に入れていません。声の大きさ・表情・姿勢は、先生や家の人に見てもらいましょう。</p>
+      <button class="btn primary block" data-act="miRetry">${ICON.refresh}もう一度受ける</button>
+      <button class="btn ghost block" data-act="miDone" style="margin-top:8px">結果を消して、入試タブへ</button>`;
+    return {
+      html: layout({ title: '面接テストの結果', body, nav: false, right: '' }), docTitle: '面接テストの結果',
+      h: {
+        miOpen(b) { const i = +b.dataset.i; mi.open[i] = !mi.open[i]; const y = window.scrollY; render(); window.scrollTo(0, y); },
+        miAll() { const all = mi.sets.every((_, i) => mi.open[i]); mi.sets.forEach((_, i) => { mi.open[i] = !all; }); render(); },
+        miRetry() { miClear(); cur = { name: 'mensetsu', p: {} }; hist = [{ name: 'exam', p: {} }]; navHint = 'fade'; render(); window.scrollTo(0, 0); },
+        miDone() { miQuit(); }
+      }
+    };
+  }
+
   // ================= settings =================
   function settings() {
     const p = S.profile || {};
@@ -4179,7 +4523,7 @@
   }
 
   // ================= boot =================
-  const SCREENS = { title: titleScr, login: loginScr, signup: signupScr, terms: termsScr, tutorial, home, study, understand, quiz: quizScreen, result, weak, weakUnit, timer, schedule, settings, profile: profileScr, exam: examScr, examIntro, examSchool, examWarn, examRun, examResult, goWarn, goNext, goResult, couple, coupleIntro };
+  const SCREENS = { title: titleScr, login: loginScr, signup: signupScr, terms: termsScr, tutorial, home, study, understand, quiz: quizScreen, result, weak, weakUnit, timer, schedule, settings, profile: profileScr, exam: examScr, mensetsu, mensetsuRun, mensetsuRes, examIntro, examSchool, examWarn, examRun, examResult, goWarn, goNext, goResult, couple, coupleIntro };
   // 「ログインしたままにする」のアカウント、またはこのタブでログイン中のアカウントに自動で入る
   (function autoLogin() {
     const id = ACC.keep || sesGet(); const a = id && accFind(id);

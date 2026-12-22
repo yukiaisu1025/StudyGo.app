@@ -1,0 +1,17 @@
+{
+  "name": "studygo-windows",
+  "productName": "Study Go",
+  "private": true,
+  "version": "1.4.0",
+  "description": "Study Go の Windows アプリ（Electron 22・Windows 7 以降）",
+  "main": "main.js",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node scripts/build.mjs --web && electron ."
+  },
+  "devDependencies": {
+    "@electron/asar": "3.4.1",
+    "@electron/fuses": "1.8.0",
+    "resedit": "2.0.3"
+  }
+}

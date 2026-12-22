@@ -57,6 +57,7 @@ public class StudyGoPlugin extends Plugin {
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private boolean ttsIniting = false;
+    private Locale ttsLoc = null;
     private int ttsSeq = 0;
     private final List<PluginCall> ttsWait = new ArrayList<>();
     private final Map<String, PluginCall> ttsCalls = new HashMap<>();
@@ -244,6 +245,7 @@ public class StudyGoPlugin extends Plugin {
         if (tts != null) {
             tts.shutdown();
             tts = null;
+            ttsLoc = null;
             ttsReady = false;
         }
         if (recognizer != null) {
@@ -316,9 +318,9 @@ public class StudyGoPlugin extends Plugin {
         call.resolve(r);
     }
 
-    // ================= スピーキングテスト：英語の読み上げ =================
+    // ================= 読み上げ（スピーキング・リスニングの英語／面接テストの日本語） =================
 
-    /** 英文を1つ読み上げる。読み終わったら {ok:true}。読めないときは {ok:false}（画面は英文を表示する）。 */
+    /** 文を1つ読み上げる。lang は en-US（はじめの設定）か ja-JP。読み終わったら {ok:true}。読めないときは {ok:false}（画面は文字を表示する）。 */
     @PluginMethod
     public void speak(PluginCall call) {
         if (tts == null) {
@@ -326,7 +328,7 @@ public class StudyGoPlugin extends Plugin {
             ttsWait.add(call);
             tts = new TextToSpeech(getContext(), status -> {
                 ttsIniting = false;
-                ttsReady = status == TextToSpeech.SUCCESS && tts != null && tts.setLanguage(Locale.US) >= TextToSpeech.LANG_AVAILABLE;
+                ttsReady = status == TextToSpeech.SUCCESS && tts != null;
                 if (ttsReady) tts.setOnUtteranceProgressListener(ttsListener);
                 List<PluginCall> wait = new ArrayList<>(ttsWait);
                 ttsWait.clear();
@@ -356,6 +358,16 @@ public class StudyGoPlugin extends Plugin {
         }
         Float pitch = call.getFloat("pitch", 1f);
         Float rate = call.getFloat("rate", 0.9f);
+        // 端末にその言語の声が入っていないときは、読み上げずに文字を表示してもらう
+        Locale loc = "ja-JP".equals(call.getString("lang", "en-US")) ? Locale.JAPAN : Locale.US;
+        if (!loc.equals(ttsLoc)) {
+            if (tts.setLanguage(loc) < TextToSpeech.LANG_AVAILABLE) {
+                ttsLoc = null;
+                resolveOk(call, false);
+                return;
+            }
+            ttsLoc = loc;
+        }
         tts.setPitch(pitch == null ? 1f : pitch);
         tts.setSpeechRate(rate == null ? 0.9f : rate);
         String id = "u" + (++ttsSeq);
@@ -424,7 +436,7 @@ public class StudyGoPlugin extends Plugin {
 
     // ================= スピーキングテスト：音声認識 =================
 
-    /** マイクで英語を聞き取る。話し終わると {text, conf}、だめなときは {error}。とちゅうの文字は SG.app.spkPartial() に送る。 */
+    /** マイクで英語（面接テストでは日本語、lang: ja-JP）を聞き取る。話し終わると {text, conf}、だめなときは {error}。とちゅうの文字は SG.app.spkPartial() に送る。 */
     @PluginMethod
     public void listen(PluginCall call) {
         if (getPermissionState("microphone") != PermissionState.GRANTED) {
