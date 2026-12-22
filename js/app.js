@@ -3,7 +3,7 @@
   'use strict';
   const esc = SG.esc, fmt = SG.fmt, R = SG.rnd;
   const app = document.getElementById('app');
-  const VERSION = '1.4.0';
+  const VERSION = '1.4.1';
   // Android アプリ（Capacitor）の中で動いているとき。アプリ専用の機能は nat() で呼ぶ
   const NATIVE = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform() && typeof window.Capacitor.nativePromise === 'function');
   const nat = (plugin, method, opt) => window.Capacitor.nativePromise(plugin, method, opt || {});
@@ -3959,7 +3959,7 @@
   const miGen = i => SG.MEN_GEN[i];
   const MI_HOLD = 60000; // この時間だれも話さなければ、マイクを止める
   const miPick = a => a[Math.floor(Math.random() * a.length)];
-  const miRank = v => (v >= 45 ? ['S', 'とてもよく話せています！'] : v >= 40 ? ['A', 'しっかり答えられています'] : v >= 32 ? ['B', 'あと一歩で、もっとよくなります'] : v >= 22 ? ['C', '答えに具体的な話を足してみよう'] : ['D', 'まずは「〜です」で言い切る練習から']);
+  const miRank = v => (v >= 45 ? ['S', 'とてもよく話せています！'] : v >= 40 ? ['A', 'しっかり答えられています'] : v >= 32 ? ['B', 'あと一歩で、もっとよくなります'] : v >= 22 ? ['C', '答えに具体的な話を足してみよう'] : ['D', '最後まで言い切る練習から']);
   const miMicState = () => ({ on: false, auto: false, rec: null, base: '', cur: '', first: 0, last: 0, used: false, ok: false, stopping: false, wait: null, re: null });
 
   // ---------- 入試タブのカード ----------
@@ -3967,7 +3967,7 @@
     return `<div class="sec-title" id="xmi">${ICON.mic}面接テスト<span class="beta">Beta</span></div>
       <article class="card mi-card">
         <div class="mi-ct"><span class="mi-cf">${miFace()}</span><div class="grow"><h2 class="xc-t">【高校入試 面接テスト】</h2><div class="meta"><span class="tag">${SG.men.TOTAL_MIN}分</span><span class="tag">50点満点</span><span class="tag">質問${SG.MEN_Q.length}問から</span><span class="tag ac">何回でも</span></div></div></div>
-        <p class="sub">面接官の質問に、声で答える練習だよ。短く答えると、面接官が具体的に聞いてくるよ。答えはどこにも記録されないから、安心して練習してね。</p>
+        <p class="sub">面接官の質問に、声で答える練習だよ。答えに合わせて、面接官がさらにくわしく聞いてくることもあるよ。答えはどこにも記録されないから、安心して練習してね。</p>
         <button class="btn primary block" data-act="mi">${ICON.mic}面接テストへ</button>
       </article>`;
   }
@@ -3987,13 +3987,7 @@
         <h2>${ICON.timer}20分の流れ（目安）</h2>
         ${miPlanHtml()}
         <ol class="mi-gens">${SG.MEN_GEN.map((g, i) => `<li><b>${i + 1}</b><span>${esc(g.name)}</span><small>${g.min}分</small></li>`).join('')}</ol>
-        <p class="sub">答えの長さで、質問の数は変わります。とちゅうで20分をこえたときは、そのジャンルが終わったところで面接も終わります。</p>
-      </section>
-      <section class="card mi-rule">
-        <h2>${ICON.bulb}はみでの法則</h2>
-        <div class="mi-hmd"><div><b>は</b><span>はい！</span></div><div><b>み</b><span>短く</span></div><div><b>で</b><span>です</span></div></div>
-        <div class="mi-ex"><p class="q"><small>面接官</small>部活動は何をしていましたか？</p><p class="a"><small>あなた</small><b>はい！</b>サッカー部<b>です</b>。</p><p class="q"><small>面接官</small>「サッカー部」ですね。活動の中で、いちばん大変だったことを具体的に教えてください。</p></div>
-        <p class="sub">短く答えると、面接官は「もっと知りたい」と思って具体的に聞いてきます。話したいことを聞いてもらえるので、面接が有利に進みます。この面接官も、短い答えには具体的に聞き返します。</p>
+        <p class="sub">答えに合わせて、面接官がさらにくわしく聞いてくることがあります。質問の数は、そのたびに変わります。とちゅうで20分をこえたときは、そのジャンルが終わったところで面接も終わります。</p>
       </section>
       <section class="card">
         <h2>${ICON.check}評価のしかた（合計50点）</h2>
@@ -4002,7 +3996,7 @@
           <li><b>${SG.men.NAME.s}</b><span>理由・出来事・数字などが入っているか</span><em>20点</em></li>
           <li><b>${SG.men.NAME.r}</b><span>聞かれたことに答えているか</span><em>15点</em></li>
         </ul>
-        <p class="sub">はみでの法則を使ったかどうかは、点数に入りません。短く答えても、そのあと具体的に答えられれば、はじめから長く答えたときと同じように採点します。</p>
+        <p class="sub">面接官がさらにくわしく聞いたときは、その答えも合わせて採点します。</p>
       </section>
       <section class="card mi-care">
         <h2>${ICON.lock}この面接の決まり</h2>
@@ -4071,7 +4065,7 @@
     if (mi.ask.fi !== undefined) t.fi = mi.ask.fi; if (mi.ask.no) t.no = true;
     set.turns.push(t); mi.text = ''; beep('tap');
     const k = SG.men.kind(q, t.a); const none = ['none', 'junk', 'dunno'].includes(k);
-    // はみでの法則で短く答えたとき → 具体的に聞く
+    // 短い答え → 具体的に聞く
     const f = set.turns.length > 1 && miClock() >= SG.men.TOTAL_MIN * 60000 ? null : SG.men.follow(q, set.turns); // 20分をこえていたら、聞き返すのは1回まで
     if (f) { mi.ask = { q: f.q, ty: f.ty, fi: f.fi, no: f.no, main: false }; miSpeak([f.no ? 'わかりました。' : miPick(['なるほど。', 'ありがとうございます。', 'そうなのですね。'])], f.q); return; }
     const n = SG.men.next(mi, miClock());
@@ -4234,13 +4228,13 @@
     const body = `<section class="card mi-res"><div class="mi-sc"><span class="mi-rk rk${rk}">${rk}</span><div><b>${r.sum}</b><small> / ${r.max}点</small><p>${esc(msg)}</p></div></div>
         <div class="mi-bars">${['t', 's', 'r'].map(k => `<div><span>${M.NAME[k]}</span><div class="bar"><i style="width:${pcs(k)}%"></i></div><b>${r.pt[k]}<small>/${M.MAX[k]}</small></b></div>`).join('')}</div>
         <p class="sub">答えた質問 ${r.n}問・面接の時間 ${exDur(mi.acc)}${mi.over ? '（20分をこえたので、ジャンルの終わりで終了）' : ''}</p></section>
-      ${fuwa(r.sum >= 38 ? '堂々と話せていたよ…！この調子で、本番もきっと大丈夫…' : r.sum >= 25 ? 'よくがんばったね…。下のアドバイスを1つだけ意識して、もう一回やってみよう…' : '最初はだれでもむずかしいよ…。「はい！短く・です」から始めれば大丈夫…', r.sum >= 38 ? 'sparkle' : 'smile')}
+      ${fuwa(r.sum >= 38 ? '堂々と話せていたよ…！この調子で、本番もきっと大丈夫…' : r.sum >= 25 ? 'よくがんばったね…。下のアドバイスを1つだけ意識して、もう一回やってみよう…' : '最初はだれでもむずかしいよ…。1つずつ、ゆっくり答えていけば大丈夫…', r.sum >= 38 ? 'sparkle' : 'smile')}
       <div class="mi-gone">${ICON.lock}<span>この結果と答えは、どこにも記録していません。<b>この画面を閉じると消えます。</b></span></div>
       ${adv.length ? `<section class="card"><h2>${ICON.target}次に気をつけること</h2><ul class="mi-tips">${adv.map(t => `<li>${ICON.bulb}<span>${esc(t)}</span></li>`).join('')}</ul></section>` : ''}
       <section class="card"><h2>${ICON.chart}ジャンル別</h2><div class="mi-bars g">${gens.map(x => `<div><span>${esc(x.g.short)}</span><div class="bar"><i style="width:${x.v === null ? 0 : x.v * 2}%"></i></div><b>${x.v === null ? '<small>なし</small>' : `${x.v}<small>/50</small>`}</b></div>`).join('')}</div></section>
       <div class="sec-title">答えのふり返り<button class="btn sm ghost mi-all" data-act="miAll">${mi.sets.every((_, i) => mi.open[i]) ? 'すべて閉じる' : 'すべて開く'}</button></div>
       ${mi.sets.map(card).join('')}
-      <p class="sub mi-foot">Beta版：採点は、言葉や文の形から計算した目安です。はみでの法則を使ったかどうかは、点数に入れていません。声の大きさ・表情・姿勢は、先生や家の人に見てもらいましょう。</p>
+      <p class="sub mi-foot">Beta版：採点は、言葉や文の形から計算した目安です。声の大きさ・表情・姿勢は、先生や家の人に見てもらいましょう。</p>
       <button class="btn primary block" data-act="miRetry">${ICON.refresh}もう一度受ける</button>
       <button class="btn ghost block" data-act="miDone" style="margin-top:8px">結果を消して、入試タブへ</button>`;
     return {

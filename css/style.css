@@ -1704,14 +1704,6 @@ button.log-row .tag { vertical-align: 1px; }
 .mi-gens li { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 14px; line-height: 1.5; }
 .mi-gens b { width: 22px; height: 22px; flex: none; border-radius: 50%; background: var(--ac-soft); color: var(--ac2); display: grid; place-items: center; font-size: 12px; }
 .mi-gens span { flex: 1; min-width: 0; } .mi-gens small { flex: none; color: var(--tx2); font-weight: 800; font-variant-numeric: tabular-nums; }
-.mi-hmd { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.mi-hmd div { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 4px; border-radius: 12px; background: var(--bg3); font-weight: 800; }
-.mi-hmd b { font-size: 26px; line-height: 1.2; color: var(--ac2); } .mi-hmd span { font-size: 14px; }
-.mi-ex { display: grid; gap: 8px; margin: 12px 0; font-size: 14px; line-height: 1.65; }
-.mi-ex p { margin: 0; padding: 8px 12px; border-radius: 14px; max-width: 88%; }
-.mi-ex small { display: block; font-size: 11px; font-weight: 800; color: var(--tx2); }
-.mi-ex .q { background: var(--bg3); border-bottom-left-radius: 4px; justify-self: start; }
-.mi-ex .a { background: var(--ac-soft); border-bottom-right-radius: 4px; justify-self: end; } .mi-ex .a b { color: var(--ac2); }
 .mi-crit { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 10px; }
 .mi-crit li { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; line-height: 1.5; }
 .mi-crit b { font-size: 14.5px; } .mi-crit span { grid-column: 1; color: var(--tx2); font-size: 12.5px; }
@@ -1758,6 +1750,6 @@ main.mi-main { padding-top: 12px; }
 .mi-rq { font-weight: 800; font-size: 14px; } .mi-rq .tag { margin-right: 6px; vertical-align: 1px; }
 .mi-md { background: var(--bg3); border-radius: 12px; padding: 10px 12px; font-size: 14px; } .mi-md small { display: block; font-size: 11.5px; font-weight: 800; color: var(--tx2); } .mi-md p + small { margin-top: 8px; }
 .mi-foot { margin: 14px 2px; }
-:root[data-sgt="light"] .mi-hmd b, :root[data-sgt="pink"] .mi-hmd b, :root[data-sgt="light"] .mi-crit em, :root[data-sgt="pink"] .mi-crit em, :root[data-sgt="light"] .mi-ex .a b, :root[data-sgt="pink"] .mi-ex .a b, :root[data-sgt="light"] .mi-gens b, :root[data-sgt="pink"] .mi-gens b, :root[data-sgt="light"] .mi-rk, :root[data-sgt="pink"] .mi-rk { color: var(--ac); }
+:root[data-sgt="light"] .mi-crit em, :root[data-sgt="pink"] .mi-crit em, :root[data-sgt="light"] .mi-gens b, :root[data-sgt="pink"] .mi-gens b, :root[data-sgt="light"] .mi-rk, :root[data-sgt="pink"] .mi-rk { color: var(--ac); }
 @media (prefers-reduced-motion: reduce) { .mi-stage.talk .mi-face { animation: none; } }
 main > .spk-note { margin-bottom: 12px; }
