@@ -1625,7 +1625,7 @@
         <p class="mk-no">${md(today())}　第 ${esc(r.no)} 番</p>
         <h2 class="mk-rank"><small>運勢</small>${esc(r.n)}</h2><p class="mk-kk">${esc(r.k)}</p>
         <dl>${(r.rows || []).map(([l, t]) => `<div><dt>${esc(l)}</dt><dd>${stoPh(String(t).replace(/。/g, '。|'))}</dd></div>`).join('')}</dl>
-        <div class="mk-luck"><div><small>ラッキー教科</small><b>${esc(mkSub(r))}</b></div><div><small>ラッキーアイテム</small><b>${esc(r.item)}</b></div><div><small>はかどる時間</small><b>${esc(r.time)}</b></div></div>
+        <div class="mk-luck"><div><small>ラッキー教科</small><b>${esc(mkSub(r))}</b></div><div><small>ラッキーアイテム</small><b>${stoPh(r.item)}</b></div><div><small>はかどる時間</small><b>${stoPh(r.time)}</b></div></div>
       </article>
       ${fuwa(r.word, r.face)}
       <button class="btn primary block" data-act="luck">${ICON.pen}${esc(mkSub(r))}を勉強する</button>
