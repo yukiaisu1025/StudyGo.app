@@ -1,4 +1,4 @@
-/* Study Go — 高校（Beta）国語
+/* Study Go — 高校国語（追加の問題は hs2-ja.js）
    現代の国語・言語文化・論理国語・文学国語・国語表現・古典探究 */
 (function (SG) {
   'use strict';
