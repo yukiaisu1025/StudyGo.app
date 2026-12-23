@@ -72,9 +72,10 @@
   }
 
   function more(sub, id, spec) {
-    const map = SG[GEN[sub]], n = COUNT[id], base = map[id], items = itemsOf(id, spec), L = n + items.length;
+    const map = SG[GEN[sub]], n = COUNT[id] || SG.UNIT[id].n, base = map[id], items = itemsOf(id, spec), L = n + items.length, B = items.length;
     const order = SG.makeR(SG.hashStr(id + ':hs2')).shuffle(items.map((_, k) => k));
-    map[id] = (i, R) => { const k = i % L; return k < n ? base(k, R) : build(items[order[k - n]], R); };
+    // bank() は同じ問題が出たとき i + 2520 でつくり直す。前からある番号は、前とまったく同じ問題になるように base へそのままわたす
+    map[id] = (i, R) => (i % 2520 < n ? base(i, R) : build(items[order[(i - n) % B]], R));
     COUNT[id] = L;
     if (SG.UNIT[id]) SG.UNIT[id].n = L;
     return L;

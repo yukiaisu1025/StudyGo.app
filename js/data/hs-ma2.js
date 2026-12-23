@@ -1,4 +1,4 @@
-/* Study Go — 高校（Beta）数学：数学Ⅱ・数学B
+/* Study Go — 高校数学：数学Ⅱ・数学B
    hs-ma.js の道具（SG.HS_MA）を使う。問題数は COUNT で決まる */
 (function (SG) {
   'use strict';
@@ -223,7 +223,7 @@
         const [a, b] = R.pick([[3, 4], [4, 3], [3, -4], [4, -3]]), r = R.int(1, 5), t = R.int(0, 2);
         const c = t === 0 ? 5 * r : t === 1 ? 5 * r - R.int(1, 4) : 5 * r + R.int(1, 4);
         const ans = ['1個', '2個', '0個（共有点なし）'][t];
-        return C({ tag: '円と直線の位置関係', q: `円 x² + y² = ${r * r} と直線 ${ex([[a, 'x'], [b, 'y']])} = ${c} の共有点の個数を求めなさい。`, a: ans, ch: ['1個', '2個', '0個（共有点なし）'].filter(x => x !== ans), hint: '円の中心と直線の距離 d と、半径 r を比べよう…', exp: `中心 (0, 0) と直線の距離は d = ⟦${c}|5⟧、半径は ${r}。${t === 0 ? 'd = r なので接する（1個）' : t === 1 ? 'd < r なので2点で交わる（2個）' : 'd > r なので共有点はない'}` });
+        return C({ tag: '円と直線の位置関係', q: `円 x² + y² = ${r * r} と直線 ${ex([[a, 'x'], [b, 'y']])} = ${c} の共有点の個数を求めなさい。`, a: ans, ch: ['1個', '2個', '0個（共有点なし）', '3個'].filter(x => x !== ans), hint: '円の中心と直線の距離 d と、半径 r を比べよう…', exp: `中心 (0, 0) と直線の距離は d = ⟦${c}|5⟧、半径は ${r}。${t === 0 ? 'd = r なので接する（1個）' : t === 1 ? 'd < r なので2点で交わる（2個）' : 'd > r なので共有点はない'}` });
       }
       const s = R.int(1, 3), r = R.int(1, 4), w = 1 + s * s;
       const ans = `k = ±${rad(r, 1, w)}`;
@@ -233,7 +233,7 @@
       let x1, y1; do { x1 = R.int(-4, 4); y1 = R.int(-4, 4); } while (x1 === 0 && y1 === 0);
       const r2 = x1 * x1 + y1 * y1, fm = (a, b, c) => `${ex([[a, 'x'], [b, 'y']])} = ${N(c)}`;
       const ch = [fm(y1, x1, r2), fm(x1, y1, sqrtStr(r2) === String(Math.sqrt(r2)) ? Math.sqrt(r2) : r2 * 2), fm(x1, -y1, r2), fm(-x1, -y1, r2)];
-      return C({ tag: '円の接線', q: `円 x² + y² = ${r2} 上の点 ${pt(x1, y1)} における接線の方程式を求めなさい。`, a: fm(x1, y1, r2), ch, hint: '円 x² + y² = r² 上の点 (x₁, y₁) における接線は x₁x + y₁y = r² …', exp: `${N(x1)}x + ${P(y1)}y = ${r2} より ${fm(x1, y1, r2)}` });
+      return C({ tag: '円の接線', q: `円 x² + y² = ${r2} 上の点 ${pt(x1, y1)} における接線の方程式を求めなさい。`, a: fm(x1, y1, r2), ch, hint: '円 x² + y² = r² 上の点 (x₁, y₁) における接線は x₁x + y₁y = r² …', exp: `x₁x + y₁y = r² に x₁ = ${N(x1)}、y₁ = ${N(y1)}、r² = ${r2} を代入して ${fm(x1, y1, r2)}` });
     }
     if (k === 8) {
       let x1, y1, x2, y2, A, B, Cc; do { x1 = R.int(-4, 4); y1 = R.int(-4, 4); x2 = R.int(-4, 4); y2 = R.int(-4, 4); A = 2 * (x2 - x1); B = 2 * (y2 - y1); Cc = x2 * x2 + y2 * y2 - x1 * x1 - y1 * y1; } while (A === 0 && B === 0);
@@ -480,7 +480,7 @@
     if (k === 3) {
       let p, q; do { p = R.int(-2, 2); q = R.int(-1, 3); } while (p >= q);
       const c = R.int(-5, 5), B = -3 * (p + q), Cc = 6 * p * q, f = x => 2 * x ** 3 + B * x * x + Cc * x + c, mx = m % 2 === 0;
-      return M({ tag: '極値', q: `関数 f(x) = ${ex([[2, 'x³'], [B, 'x²'], [Cc, 'x'], [c, '']])} の${mx ? '極大値' : '極小値'}を求めなさい。`, a: mx ? f(p) : f(q), ch: [mx ? f(q) : f(p), mx ? p : q, (mx ? f(p) : f(q)) + 2], hint: 'f′(x) = 0 となる x を求め、増減表をかこう…', exp: `f′(x) = 6(${lin(1, -p)})(${lin(1, -q)})。x = ${N(p)} で極大値 ${N(f(p))}、x = ${N(q)} で極小値 ${N(f(q))}` });
+      return M({ tag: '極値', q: `関数 f(x) = ${ex([[2, 'x³'], [B, 'x²'], [Cc, 'x'], [c, '']])} の${mx ? '極大値' : '極小値'}を求めなさい。`, a: mx ? f(p) : f(q), ch: [mx ? f(q) : f(p), mx ? p : q, (mx ? f(p) : f(q)) + 2], hint: 'f′(x) = 0 となる x を求め、増減表をかこう…', exp: `f′(x) = 6${p === 0 ? `x(${lin(1, -q)})` : q === 0 ? `x(${lin(1, -p)})` : `(${lin(1, -p)})(${lin(1, -q)})`}。x = ${N(p)} で極大値 ${N(f(p))}、x = ${N(q)} で極小値 ${N(f(q))}` });
     }
     if (k === 4) {
       const a = R.nz(-3, 4) * (R.chance(0.5) ? 3 : 1), b = R.int(-6, 6), c = R.int(-6, 6);
@@ -552,7 +552,7 @@
     }
     if (k === 4) {
       const t = m % 4, n = R.int(5, 20);
-      if (t === 0) { const a = R.nz(-3, 4), b = R.int(-5, 5), v = a * n * (n + 1) / 2 + b * n; return M({ tag: 'Σ の計算', q: `${sig(n, lin(a, b, 'k'))} を計算しなさい。`, a: v, ch: [a * n * (n - 1) / 2 + b * n, a * n * (n + 1) / 2 + b, v + a], hint: 'Σk = ⟦1|2⟧n(n + 1)、Σc = cn …', exp: `${a} × ⟦1|2⟧ × ${n} × ${n + 1} ${b < 0 ? '−' : '+'} ${Math.abs(b)} × ${n} = ${N(v)}`.replace(/^1 × /, '') }); }
+      if (t === 0) { const a = R.nz(-3, 4), b = R.int(-5, 5), v = a * n * (n + 1) / 2 + b * n; return M({ tag: 'Σ の計算', q: `${sig(n, lin(a, b, 'k'))} を計算しなさい。`, a: v, ch: [a * n * (n - 1) / 2 + b * n, a * n * (n + 1) / 2 + b, v + a], hint: 'Σk = ⟦1|2⟧n(n + 1)、Σc = cn …', exp: `${N(a)} × ⟦1|2⟧ × ${n} × ${n + 1} ${b < 0 ? '−' : '+'} ${Math.abs(b)} × ${n} = ${N(v)}`.replace(/^1 × /, '') }); }
       if (t === 1) { const v = n * (n + 1) * (2 * n + 1) / 6; return M({ tag: 'Σ の計算', q: `Σₖ₌₁${sp(n)} k² を計算しなさい。`, a: v, ch: [(n * (n + 1) / 2) ** 2, n * (n + 1) / 2, v + n], hint: 'Σk² = ⟦1|6⟧n(n + 1)(2n + 1) …', exp: `⟦1|6⟧ × ${n} × ${n + 1} × ${2 * n + 1} = ${v}` }); }
       if (t === 2) { const nn = R.int(4, 12), v = nn * (nn + 1) * (nn + 2) / 3; return M({ tag: 'Σ の計算', q: `Σₖ₌₁${sp(nn)} k(k + 1) を計算しなさい。`, a: v, ch: [nn * (nn + 1) * (2 * nn + 1) / 6, v + nn, nn * (nn + 1)], hint: 'k(k + 1) = k² + k と分けよう…', exp: `Σk² + Σk = ${nn * (nn + 1) * (2 * nn + 1) / 6} + ${nn * (nn + 1) / 2} = ${v}` }); }
       const a = R.nz(-3, 4), b = R.int(-4, 4), ans = rpoly([[a, 2, 'n²'], [a + 2 * b, 2, 'n']]);

@@ -245,6 +245,12 @@
   }
   const keyOf = q => SG.plain((q.passage || '').slice(0, 30) + '|' + q.q) + '|' + q.a + (q.fig ? '|' + JSON.stringify(q.fig.L || q.fig.lab || q.fig) : '');
 
+  // 数学の解説・選択肢の見た目をととのえる（1x → x、√5 = √5 → √5、分母が1の分数 → ふつうの数）
+  const no1x = s => String(s).replace(/(^|[^\d.⟦|])1([xyab])(?![a-z\d])/g, '$1$2').replace(/(√\d+) = \1(?![\d.])/g, '$1');
+  const noDen1 = s => (typeof s === 'string' ? s.replace(/⟦([^⟦|⟧]+)\|1⟧/g, '$1') : s);
+  const minus = t => String(t).replace(/(^|[^0-9A-Za-z])-(?=[0-9√])/g, '$1−');       // 半角のマイナスを、ほかと同じ「−」に
+  function tidyMath(q) { if (q.exp) q.exp = minus(no1x(q.exp)); if (Array.isArray(q.ch)) q.ch = q.ch.map(v => (typeof v === 'string' ? minus(noDen1(v)) : v)); }
+
   const cache = {}, ids = {};
   // build the full, deterministic question bank of a unit
   function bank(id) {
@@ -264,6 +270,7 @@
       }
       if (!q) continue;
       seen.add(keyOf(q));
+      if (u.sub === 'ma') tidyMath(q);
       q.id = id + '-' + i;
       q.unit = id;
       out.push(q); ids[q.id] = q;

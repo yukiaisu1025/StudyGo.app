@@ -1,4 +1,4 @@
-/* Study Go — 高校（Beta）数学：数学Ⅲ・数学C
+/* Study Go — 高校数学：数学Ⅲ・数学C
    hs-ma.js の道具（SG.HS_MA）を使う。問題数は COUNT で決まる */
 (function (SG) {
   'use strict';
@@ -52,7 +52,7 @@
       const term = j => `⟦1|${j}·${j + d}⟧`;
       if (inf) {
         let s = F(0, 1); for (let j = 1; j <= d; j++) s = fadd(s, F(1, j)); s = F(s.n, s.d * d);
-        return M({ tag: '無限級数', q: `無限級数 ${term(1)} + ${term(2)} + ${term(3)} + … の和を求めなさい。`, a: ffd(s), ch: [fd(1, d + 1), fd(s.n, s.d * 2), fd(s.n + s.d, s.d)], hint: `⟦1|k(k + ${d})⟧ = ⟦1|${d}⟧(⟦1|k⟧ − ⟦1|k + ${d}⟧) と部分分数に分けよう…`.replace('⟦1|1⟧', '1 × '), exp: `部分分数に分けると、消えずに残るのは ⟦1|${d}⟧(${Array.from({ length: d }, (_, j) => j === 0 ? '1' : `⟦1|${j + 1}⟧`).join(' + ')}) = ${ffd(s)}` });
+        return M({ tag: '無限級数', q: `無限級数 ${term(1)} + ${term(2)} + ${term(3)} + … の和を求めなさい。`, a: ffd(s), ch: [fd(1, d + 1), fd(s.n, s.d * 2), fd(s.n + s.d, s.d)], hint: `⟦1|k(k + ${d})⟧ = ⟦1|${d}⟧(⟦1|k⟧ − ⟦1|k + ${d}⟧) と部分分数に分けよう…`.replace('⟦1|1⟧', '1 × '), exp: `部分分数に分けると、消えずに残るのは ${d === 1 ? '1 だけ。和は 1' : `⟦1|${d}⟧(${Array.from({ length: d }, (_, j) => j === 0 ? '1' : `⟦1|${j + 1}⟧`).join(' + ')}) = ${ffd(s)}`}` });
       }
       const n = R.int(5, 20);
       return M({ tag: '無限級数', q: `${term(1)} + ${term(2)} + ${term(3)} + … + ${term(n)} を計算しなさい。`, a: d === 1 ? fd(n, n + 1) : (() => { let s = F(0, 1); for (let j = 1; j <= n; j++) s = fadd(s, F(1, j * (j + d))); return ffd(s); })(), ch: [fd(n, n + d), fd(1, n + d), fd(n + 1, n + 2)], hint: `⟦1|k(k + ${d})⟧ = ⟦1|${d}⟧(⟦1|k⟧ − ⟦1|k + ${d}⟧) と部分分数に分けよう…`, exp: `部分分数に分けて、となりどうしで消し合うと ${d === 1 ? `1 − ⟦1|${n + 1}⟧ = ${fd(n, n + 1)}` : (() => { let s = F(0, 1); for (let j = 1; j <= n; j++) s = fadd(s, F(1, j * (j + d))); return ffd(s); })()}` });

@@ -1,4 +1,4 @@
-/* Study Go — 高校（Beta）数学：数学Ⅰ・A・Ⅱ・B・Ⅲ・C
+/* Study Go — 高校数学：数学Ⅰ・A・Ⅱ・B・Ⅲ・C
    単元は catalog.js の grade 8（高校）。問題数は下の COUNT で決まる */
 (function (SG) {
   'use strict';
@@ -19,6 +19,8 @@
         if (out.length >= 3) break;
         const v = +mm[0], nv = t === 'x2' ? v * 2 : v + t; if (nv <= 0 && v !== 0) continue;
         const c = s.slice(0, mm.index) + nv + s.slice(mm.index + mm[0].length); const k = nrm(c);
+        // 約分できる分数や √1・√4 のような形は、選択肢にしない
+        if ([...c.matchAll(/⟦(\d+)\|(\d+)⟧/g)].some(f => gcd(+f[1], +f[2]) > 1) || [...c.matchAll(/√(\d+)/g)].some(f => sqrtSimp(+f[1]).k > 1 || +f[1] < 2)) continue;
         if (!seen.has(k)) { seen.add(k); out.push(c); }
       }
     }
@@ -111,7 +113,7 @@
       if (m % 2 === 0) {
         const p = R.pick([2, 3, 5, 6, 7]), kk = R.int(1, 4) * R.pick([1, p]);
         const ans = rad(kk, p, p);
-        return M({ tag: '分母の有理化', q: `次の式の分母を有理化しなさい。\n⟦${kk}|√${p}⟧`, a: ans, ch: [`√${p}`, rad(kk, 1, p), rad(1, p, p), rad(kk + 1, p, p)], hint: '分母と分子に √ をかけよう…', exp: `⟦${kk}|√${p}⟧ = ⟦${kk}√${p}|${p}⟧ = ${ans}` });
+        return M({ tag: '分母の有理化', q: `次の式の分母を有理化しなさい。\n⟦${kk}|√${p}⟧`, a: ans, ch: [`√${p}`, rad(kk, 1, p), rad(1, p, p), rad(kk + 1, p, p)], hint: '分母と分子に √ をかけよう…', exp: `⟦${kk}|√${p}⟧ = ⟦${kk === 1 ? '' : kk}√${p}|${p}⟧${ans === `⟦${kk === 1 ? '' : kk}√${p}|${p}⟧` ? '' : ` = ${ans}`}` });
       }
       const b = R.pick([2, 3, 5, 6]), a = b + 1;
       const A = sqrtStr(a), B = sqrtStr(b);
@@ -165,7 +167,7 @@
     const a1 = R.int(2, 4), b1 = R.int(-6, 6), c1 = a1 * p + b1;
     const a2 = R.pick([2, 3, 5]), b2 = R.int(-6, 6), c2 = a2 * q + b2;
     if (m % 2 === 0) {
-      return M({ tag: '連立不等式', q: `連立不等式 ${lin(a1, b1)} > ${N(c1)}、${lin(a2, b2)} ≦ ${N(c2)} を同時に満たす整数 x の個数を求めなさい。`, a: q - p, ch: [q - p + 1, q - p - 1, q + p], hint: 'それぞれ解いて、共通部分を数直線で考えよう…', exp: `x > ${N(p)} かつ x ≦ ${N(q)}。整数は ${N(p + 1)} から ${N(q)} までの ${q - p} 個` });
+      return M({ tag: '連立不等式', q: `連立不等式 ${lin(a1, b1)} > ${N(c1)}、${lin(a2, b2)} ≦ ${N(c2)} を同時に満たす整数 x の個数を求めなさい。`, a: q - p, ch: [q - p + 1, q - p - 1, q - p + 2], hint: 'それぞれ解いて、共通部分を数直線で考えよう…', exp: `x > ${N(p)} かつ x ≦ ${N(q)}。整数は ${N(p + 1)} から ${N(q)} までの ${q - p} 個` });
     }
     return M({ tag: '連立不等式', q: `連立不等式 ${lin(a1, b1)} > ${N(c1)}、${lin(a2, b2)} ≦ ${N(c2)} を解きなさい。`, a: `${N(p)} < x ≦ ${N(q)}`, ch: [`${N(p)} ≦ x < ${N(q)}`, `x < ${N(p)}`, `x ≦ ${N(q)}`], hint: 'それぞれの不等式を解いて、共通部分をとろう…', exp: `1つ目から x > ${N(p)}、2つ目から x ≦ ${N(q)}。共通部分は ${N(p)} < x ≦ ${N(q)}` });
   });
@@ -304,7 +306,7 @@
       let b = R.nz(-6, 6), c;
       if (m % 3 === 0) { b = 2 * R.nz(-3, 3); c = b * b / 4; } else c = R.int(-8, 10);
       const D = b * b - 4 * c, ans = D > 0 ? '2個' : D === 0 ? '1個' : '0個';
-      return C({ tag: '判別式', q: `放物線 y = ${ex([[1, 'x²'], [b, 'x'], [c, '']])} と x 軸の共有点の個数を求めなさい。`, a: ans, ch: ['0個', '1個', '2個', '3個'], hint: '判別式 D = b² − 4ac の符号で決まるよ…', exp: `D = ${b * b} ${4 * c < 0 ? '+' : '−'} ${Math.abs(4 * c)} = ${N(D)}${D > 0 ? ' > 0 なので2個' : D === 0 ? ' = 0 なので1個（接する）' : ' < 0 なので0個'}` });
+      return C({ tag: '判別式', q: `放物線 y = ${ex([[1, 'x²'], [b, 'x'], [c, '']])} と x 軸の共有点の個数を求めなさい。`, a: ans, ch: ['0個', '1個', '2個', '3個'], hint: '判別式 D = b² − 4ac の符号で決まるよ…', exp: `D = ${b * b} ${4 * c < 0 ? '+' : '−'} ${Math.abs(4 * c)} = ${N(D)}${D > 0 ? ' > 0 なので2個' : D === 0 ? ' なので1個（接する）' : ' < 0 なので0個'}` });
     }
     if (k === 4) {
       let b, c, d; do { b = R.nz(-4, 4); c = R.int(-6, 6); d = b * b - c; } while (d <= 1 || Number.isInteger(Math.sqrt(d)));
@@ -318,7 +320,7 @@
       const inside = t === 0 ? `${N(al)} < x < ${N(be)}` : t === 2 ? `${N(al)} ≦ x ≦ ${N(be)}` : null;
       const outside = t === 1 ? `x < ${N(al)}, ${N(be)} < x` : t === 3 ? `x ≦ ${N(al)}, ${N(be)} ≦ x` : null;
       const ans = inside || outside;
-      return C({ tag: '二次不等式', q: `二次不等式 ${e} ${op} 0 を解きなさい。`, a: ans, ch: [`${N(al)} < x < ${N(be)}`, `x < ${N(al)}, ${N(be)} < x`, `${N(al)} ≦ x ≦ ${N(be)}`, `x ≦ ${N(al)}, ${N(be)} ≦ x`, `${N(-be)} < x < ${N(-al)}`], hint: '左辺を因数分解して、グラフが x 軸より上か下かを考えよう…', exp: `(${lin(1, -al)})(${lin(1, -be)}) ${op} 0 より ${ans}` });
+      return C({ tag: '二次不等式', q: `二次不等式 ${e} ${op} 0 を解きなさい。`, a: ans, ch: [`${N(al)} < x < ${N(be)}`, `x < ${N(al)}, ${N(be)} < x`, `${N(al)} ≦ x ≦ ${N(be)}`, `x ≦ ${N(al)}, ${N(be)} ≦ x`, `${N(-be)} < x < ${N(-al)}`], hint: '左辺を因数分解して、グラフが x 軸より上か下かを考えよう…', exp: `${al === 0 ? `x(${lin(1, -be)})` : be === 0 ? `x(${lin(1, -al)})` : `(${lin(1, -al)})(${lin(1, -be)})`} ${op} 0 より ${ans}` });
     }
     if (k === 6) {
       const A = R.pick([1, 2, 3, -1, -2]), P = R.nz(-4, 4), Q = R.nz(-5, 5);
@@ -422,7 +424,7 @@
     if (k === 3) {
       const P = R.pick([[-2, -2, 2, 2], [-3, -1, 1, 3], [-2, 0, 0, 2], [-4, 0, 0, 4], [-2, -1, 0, 1, 2], [-3, -1, 0, 1, 3], [-4, -2, 0, 2, 4], [-6, -2, 0, 2, 6], [-3, -3, -3, 3, 3, 3], [-1, -1, -1, 1, 1, 1]]);
       const mu = R.int(10, 50); const v = R.shuffle(P).map(x => mu + x); const varr = P.reduce((s, x) => s + x * x, 0) / P.length;
-      return M({ tag: '標準偏差', q: `次のデータの標準偏差を求めなさい。\n${v.join('、')}`, a: sqrtStr(varr), ch: [String(varr), sqrtStr(varr + 1), sqrtStr(varr * 2)], hint: '標準偏差 = √分散…', exp: `平均は ${mu}、分散は ${varr}。標準偏差は √${varr} = ${sqrtStr(varr)}` });
+      return M({ tag: '標準偏差', q: `次のデータの標準偏差を求めなさい。\n${v.join('、')}`, a: sqrtStr(varr), ch: [String(varr), sqrtStr(varr + 1), sqrtStr(varr * 2)], hint: '標準偏差 = √分散…', exp: `平均は ${mu}、分散は ${varr}。標準偏差は ${sqrtStr(varr) === `√${varr}` ? '' : `√${varr} = `}${sqrtStr(varr)}` });
     }
     if (k === 4) {
       const n = R.pick([8, 9]); const s = sortN(Array.from({ length: n }, () => R.int(1, 40)));
