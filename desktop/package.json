@@ -1,0 +1,15 @@
+{
+  "name": "studygo-desktop",
+  "productName": "Study Go",
+  "private": true,
+  "version": "1.5.0",
+  "description": "Study Go の macOS アプリと Linux アプリ（Electron）",
+  "scripts": {
+    "mac": "node scripts/mac.mjs",
+    "linux": "node scripts/linux.mjs"
+  },
+  "devDependencies": {
+    "@electron/asar": "3.4.1",
+    "@electron/fuses": "1.8.0"
+  }
+}

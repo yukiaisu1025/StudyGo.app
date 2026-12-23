@@ -1,0 +1,77 @@
+# macOS 版・Linux 版を組み立てて、本物の Mac と ARM の Linux で開けるか確かめる（公開はしない）
+name: desktop check
+on:
+  workflow_dispatch:
+  push:
+    paths: ['desktop/**', 'windows/main.js', '.github/workflows/desktop.yml']
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          curl -sSfL -o rc.tgz https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz
+          mkdir rc && tar -xzf rc.tgz -C rc --strip-components 1 && echo "$PWD/rc" >> "$GITHUB_PATH"
+      - run: cd desktop && npm ci && node scripts/mac.mjs
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: desktop/dist/*.zip, compression-level: 0, retention-days: 1 }
+  mac:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-14, zip: mac-AppleSilicon }
+          - { os: macos-26, zip: mac-AppleSilicon }
+          - { os: macos-15-intel, zip: mac-Intel }
+          - { os: macos-15-intel, zip: mac-Intel-old }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v4
+        with: { name: mac }
+      - name: 開く
+        run: |
+          sw_vers; uname -m
+          Z=$(ls StudyGo-*-${{ matrix.zip }}.zip); shasum -a 256 "$Z"
+          mkdir t; ditto -x -k "$Z" t; A="$PWD/t/Study Go.app"
+          codesign --verify --deep --strict --verbose=2 "$A"; codesign -dv "$A" 2>&1 | head -12
+          xattr -w com.apple.quarantine "0081;00000000;Safari;" "$A"; spctl -a -vv "$A" 2>&1 || true; xattr -dr com.apple.quarantine "$A"
+          open -n "$A" --args --remote-debugging-port=9222
+          node desktop/scripts/check.mjs 9222
+          osascript -e 'tell application id "app.studygo.desktop" to quit' || pkill -f 'Study Go.app/Contents/MacOS' ; sleep 4
+          open -n "$A" --args --remote-debugging-port=9223
+          node desktop/scripts/check.mjs 9223 --again
+          ps ax -o command | grep 'Study Go' | grep -v grep | cut -c1-140
+      - name: うまくいかなかったときの記録
+        if: failure()
+        run: ls -la ~/Library/Logs/DiagnosticReports 2>/dev/null; head -60 ~/Library/Logs/DiagnosticReports/Study* 2>/dev/null; "$PWD/t/Study Go.app/Contents/MacOS/Study Go" --version 2>&1 | head -20 || true
+  linux-arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          sudo apt-get update -qq; sudo apt-get install -y -qq squashfs-tools rpm xvfb openbox
+          cd desktop && npm ci && FAST=1 ONLY=deb,appimage node scripts/linux.mjs arm64
+          sudo apt-get install -y -qq --no-install-recommends ./dist/StudyGo-*-linux-arm64.deb
+          Xvfb :7 -screen 0 1280x900x24 & sleep 2; export DISPLAY=:7; openbox & sleep 1
+          studygo --remote-debugging-port=9222 > a.log 2>&1 &
+          node scripts/check.mjs 9222 || { tail -20 a.log; exit 1; }
+          ps ax -o args | grep studygo-bin | grep -v grep | head -1 | cut -c1-160; pkill studygo-bin; sleep 3
+          ./dist/StudyGo-*-linux-arm64.AppImage --remote-debugging-port=9223 > b.log 2>&1 &
+          node scripts/check.mjs 9223 --again || { tail -20 b.log; exit 1; }
+          ps ax -o args | grep studygo-bin | grep -v grep | head -1 | cut -c1-160

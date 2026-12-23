@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Study Go
+GenericName=Study app
+GenericName[ja]=勉強アプリ
+Comment=Study app for students
+Comment[ja]=小学生・中学生・高校生の勉強アプリ
+Exec=studygo %U
+Icon=studygo
+Terminal=false
+Categories=Education;
+StartupWMClass=Study Go

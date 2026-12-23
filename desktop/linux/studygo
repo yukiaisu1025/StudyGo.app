@@ -1,0 +1,19 @@
+#!/bin/sh
+# Study Go を開く。パソコンの設定に合わせて、起動のしかたを選ぶ
+here=$(dirname "$(readlink -f "$0")")
+opts=
+# ブラウザの部品の「サンドボックス」が使えない Linux（Ubuntu 23.10 以降の AppImage、root で使う Puppy Linux など）では、使わずに開く。
+# このアプリが開くのはアプリの中の画面だけで、外のページは開かない。
+box() {
+  [ "$(id -u)" = 0 ] && return 1
+  [ -u "$here/chrome-sandbox" ] && [ "$(stat -c %u "$here/chrome-sandbox" 2>/dev/null)" = 0 ] && return 0
+  if command -v unshare >/dev/null 2>&1; then unshare -Ur true >/dev/null 2>&1; return $?; fi
+  [ "$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null)" = 0 ] && return 1
+  [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ] && return 1
+  [ "$(cat /proc/sys/user/max_user_namespaces 2>/dev/null)" = 0 ] && return 1
+  return 0
+}
+box || opts=--no-sandbox
+# X11 がなく、Wayland だけのとき
+[ -z "$DISPLAY" ] && [ -n "$WAYLAND_DISPLAY" ] && opts="$opts --ozone-platform=wayland --enable-wayland-ime"
+exec "$here/studygo-bin" $opts "$@"

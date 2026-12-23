@@ -3,12 +3,12 @@
   'use strict';
   const esc = SG.esc, fmt = SG.fmt, R = SG.rnd;
   const app = document.getElementById('app');
-  const VERSION = '1.4.5';
+  const VERSION = '1.5.0';
   // Android アプリ（Capacitor）の中で動いているとき。アプリ専用の機能は nat() で呼ぶ
   const NATIVE = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform() && typeof window.Capacitor.nativePromise === 'function');
   const nat = (plugin, method, opt) => window.Capacitor.nativePromise(plugin, method, opt || {});
-  // Windows アプリ（windows/ の Electron）の中で動いているとき
-  const WINAPP = / Electron\//.test(navigator.userAgent);
+  // パソコンのアプリ（Windows・Mac・Linux。windows/ と desktop/ の Electron）の中で動いているとき
+  const DESK = / Electron\//.test(navigator.userAgent), LINAPP = DESK && /Linux/.test(navigator.userAgent), MACAPP = DESK && /Mac OS X/.test(navigator.userAgent);
   // インターネットにつながっているか（アプリでは端末の知らせ、ブラウザでは navigator.onLine）
   let netOn = navigator.onLine !== false, netNat = false;
   function online() { return netOn; }
@@ -692,12 +692,12 @@
   // ブラウザでは Web Speech API、Android アプリでは StudyGo プラグイン（端末の読み上げ・音声認識）を使う
   const SPK = (() => {
     const syn = window.speechSynthesis;
-    // Windows アプリの中のブラウザには音声認識のサーバーがないので、マイクは使わない（キーボードで答える）
-    const SRc = WINAPP ? null : window.SpeechRecognition || window.webkitSpeechRecognition;
+    // パソコンのアプリの中のブラウザには音声認識のサーバーがないので、マイクは使わない（キーボードで答える）
+    const SRc = DESK ? null : window.SpeechRecognition || window.webkitSpeechRecognition;
     // Android のブラウザは、続けて聞く設定だと同じ言葉が何度も入るので、1回ずつ聞く（面接）
     const DROID = /Android/i.test(navigator.userAgent);
     let voices = [], voicesJa = [], anyV = false, tok = 0;
-    const loadV = () => { try { const all = syn.getVoices() || []; anyV = all.length > 0; voices = all.filter(v => /^en[-_]/i.test(v.lang)); voicesJa = all.filter(v => /^ja/i.test(v.lang)); } catch (e) { voices = []; voicesJa = []; } };
+    const loadV = () => { try { const all = syn.getVoices() || []; anyV = all.length > 0; voices = all.filter(v => /^en[-_]/i.test(v.lang)); voicesJa = all.filter(v => /^ja/i.test(v.lang) && !/espeak/i.test(v.name)); } catch (e) { voices = []; voicesJa = []; } };
     if (syn) { loadV(); try { syn.addEventListener('voiceschanged', loadV); } catch (e) { /* 古いブラウザ */ } }
     const FEM = /female|samantha|zira|susan|karen|moira|tessa|victoria|allison|ava|serena|fiona|aria|jenny|libby|sonia|michelle/i;
     const MAL = /\bmale\b|daniel|alex|fred|david|mark|guy|ryan|george|aaron|arthur|thomas|eric/i;
@@ -708,8 +708,9 @@
       if (who === 'f') return pool.find(v => FEM.test(v.name)) || pool[0];
       return pool[0];
     }
-    // 日本語：声の一覧があるのに日本語の声がないとき（Windows 7 など）は、読み上げを使わない
-    const canSay = lang => NATIVE || !!(syn && typeof window.SpeechSynthesisUtterance === 'function' && !(lang === 'ja' && anyV && !voicesJa.length));
+    // 日本語：声の一覧があるのに日本語の声がないとき（Windows 7 など）は、読み上げを使わない。eSpeak の日本語は漢字が読めないので使わない
+    // Linux アプリ：声が1つも入っていないパソコンでは、音が出ないまま進んでしまうので使わない
+    const canSay = lang => NATIVE || !!(syn && typeof window.SpeechSynthesisUtterance === 'function' && !(LINAPP && !anyV) && !(lang === 'ja' && anyV && !voicesJa.length));
     const jaVoice = () => voicesJa.find(v => /nanami|keita|google|natural|kyoko|o-ren/i.test(v.name)) || voicesJa[0] || null;
     const canHear = () => NATIVE || !!SRc;
     function say(text, who, lang) {
@@ -972,7 +973,7 @@
     { id: 'light', name: '白×青', c: ['#eef2f9', '#ffffff', '#2468e0'] },
     { id: 'pink', name: '白×ピンク', c: ['#fcf1f6', '#ffffff', '#d9457f'] }
   ];
-  // 色をまぜる CSS（color-mix）が使えない古いブラウザ（Windows 7・8 の Chrome 109、Windows アプリ）では、計算した色に置きかえる
+  // 色をまぜる CSS（color-mix）が使えない古いブラウザ（Windows 7・8 の Chrome 109、パソコンのアプリ）では、計算した色に置きかえる
   const CMIX = (() => {
     let ok = true; try { ok = CSS.supports('color', 'color-mix(in srgb, red 50%, blue)'); } catch (e) { ok = false; }
     if (ok) return { css: s => s, apply() {} };
@@ -4272,7 +4273,7 @@
       h: { voice() { miPref.voice = !miPref.voice; beep('tap'); render(); }, start() { miStart(); } }
     };
   }
-  const miNoMicTxt = () => (WINAPP ? 'Windows 版では、答えをキーボードで入力してください。Windows 10・11 では、入力らんをクリックしてから「Windows キー ＋ H」を押すと、声でも入力できます。' : spkNoMic ? 'マイクが使えないみたい…。キーボードで答えを入力してね。' : 'このブラウザは音声入力に対応していないので、キーボードで答えを入力してね。');
+  const miNoMicTxt = () => (LINAPP ? 'Linux 版では、答えをキーボードで入力してください。' : MACAPP ? 'Mac 版では、答えをキーボードで入力してください。Mac の「音声入力」をオンにしている人は、入力らんをクリックしてから使うと、声でも入力できます。' : DESK ? 'Windows 版では、答えをキーボードで入力してください。Windows 10・11 では、入力らんをクリックしてから「Windows キー ＋ H」を押すと、声でも入力できます。' : spkNoMic ? 'マイクが使えないみたい…。キーボードで答えを入力してね。' : 'このブラウザは音声入力に対応していないので、キーボードで答えを入力してね。');
 
   // ---------- 面接の進行 ----------
   function miStart() {
