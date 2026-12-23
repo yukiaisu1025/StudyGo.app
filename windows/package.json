@@ -2,7 +2,7 @@
   "name": "studygo-windows",
   "productName": "Study Go",
   "private": true,
-  "version": "1.4.1",
+  "version": "1.4.5",
   "description": "Study Go の Windows アプリ（Electron 22・Windows 7 以降）",
   "main": "main.js",
   "scripts": {

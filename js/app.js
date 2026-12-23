@@ -3,7 +3,7 @@
   'use strict';
   const esc = SG.esc, fmt = SG.fmt, R = SG.rnd;
   const app = document.getElementById('app');
-  const VERSION = '1.4.1';
+  const VERSION = '1.4.5';
   // Android アプリ（Capacitor）の中で動いているとき。アプリ専用の機能は nat() で呼ぶ
   const NATIVE = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform() && typeof window.Capacitor.nativePromise === 'function');
   const nat = (plugin, method, opt) => window.Capacitor.nativePromise(plugin, method, opt || {});
@@ -54,6 +54,8 @@
     heart: sv('<path d="M12 20.5s-7.5-4.6-9.2-9.3C1.6 7.9 3.7 4.5 7.1 4.5c2 0 3.6 1.1 4.9 2.9 1.3-1.8 2.9-2.9 4.9-2.9 3.4 0 5.5 3.4 4.3 6.7-1.7 4.7-9.2 9.3-9.2 9.3z"/>'),
     share: sv('<path d="M4 13v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/><path d="m16 7-4-4-4 4M12 3v12"/>'),
     down: sv('<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>'),
+    bell: sv('<path d="M18 8.5a6 6 0 0 0-12 0c0 7-3 8.5-3 8.5h18s-3-1.5-3-8.5"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>'),
+    mute: sv('<path d="M11 5 6 9H2v6h4l5 4z"/><path d="m16 9 6 6M22 9l-6 6"/>'),
     wifiOff: sv('<path d="m3 3 18 18"/><path d="M8.6 16.4a5 5 0 0 1 6.8 0"/><path d="M5 12.6a10 10 0 0 1 4.6-2.4M14.8 10.3A10 10 0 0 1 19 12.6"/><path d="M1.8 8.8a15 15 0 0 1 4.1-2.5M10.6 4.6A15 15 0 0 1 22.2 8.8"/><path d="M12 20h.01"/>')
   };
 
@@ -68,7 +70,8 @@
     schedule: { slots: [] },
     lv: { exp: 0, days: 0, last: '', plays: {}, adv: {} },
     prof: { icon: 'f:normal', img: '', ring: 'none', deco: 'none', phrase: 'よろしくね！', emb: [], cover: 'none', cvImg: '' },
-    exam: { cur: null, res: [], goal: null, introDone: false, schools: [null, null, null], go: {}, custom: [] }
+    exam: { cur: null, res: [], goal: null, introDone: false, schools: [null, null, null], go: {}, custom: [] },
+    story: { y: 0, seen: [], voice: false }, miku: { d: '', r: null }
   });
   function fill(t, d) { Object.keys(d).forEach(k => { if (t[k] === undefined || t[k] === null && d[k] !== null) t[k] = d[k]; else if (d[k] && typeof d[k] === 'object' && !Array.isArray(d[k]) && typeof t[k] === 'object') fill(t[k], d[k]); }); return t; }
   let S = DEF();
@@ -1086,11 +1089,11 @@
   // アプリが見えなくなった／もどってきた（ブラウザの visibilitychange と、Android アプリからの知らせの両方で呼ばれる）
   let bgNow = false;
   const appBg = () => document.hidden || bgNow;
-  function appHidden() { if (bgNow) return; bgNow = true; if (spk.mode === 'play') spkStop(); miPause(); exLeave(); if (goCd) goCd = null; onHide(); flushAll(); }
+  function appHidden() { if (bgNow) return; bgNow = true; if (spk.mode === 'play') spkStop(); if (sto && sto.hold) sto.hold(true); miPause(); exLeave(); if (goCd) goCd = null; onHide(); flushAll(); }
   function appShown() {
     if (!bgNow) return; bgNow = false;
     if (me && cur.name === 'examResult') { const r = S.exam.res.find(y => y.rid === cur.p.rid); if (r && r.nb) { delete r.nb; save(); } }
-    miResume();
+    miResume(); if (sto && sto.hold) sto.hold(false);
     if (me && cur.name === 'goNext') render(); // 自動スタートのカウントダウンは止めて、自分で始めてもらう
     onShow();
   }
@@ -1217,7 +1220,7 @@
   const TABS = ['home', 'study', 'exam', 'timer', 'schedule', 'weak'];
   // 新しい版のアプリが届いていたら、安全な画面に移るときに読みこみ直す
   let updPending = false;
-  const UPD_BUSY = ['quiz', 'examRun', 'examWarn', 'examIntro', 'goWarn', 'goNext', 'mensetsuRun', 'mensetsuRes', 'login', 'signup', 'tutorial'];
+  const UPD_BUSY = ['quiz', 'examRun', 'examWarn', 'examIntro', 'goWarn', 'goNext', 'mensetsuRun', 'mensetsuRes', 'login', 'signup', 'tutorial', 'story', 'mikuji'];
   function updReload(next) {
     if (!updPending || examOn() || (quiz && !quiz.done) || document.querySelector('.modal-bg:not(.closing)')) return false;
     if (UPD_BUSY.includes(cur.name) || UPD_BUSY.includes(next || cur.name)) return false;
@@ -1238,6 +1241,7 @@
   }
   // スマホの「戻る」ボタン（Android アプリ）。処理したら true。false のときはアプリを裏へ回す
   function nativeBack() {
+    if (qLoad) { qLoadEnd(); return true; } // 準備中のクルクルをやめる
     const bgs = document.querySelectorAll('.modal-bg:not(.closing)');
     if (bgs.length) { bgs[bgs.length - 1].click(); return true; } // まどを閉じる（閉じられないまどはそのまま）
     if (examOn() && cur.name === 'examRun') { toast('テスト中はもどれないよ'); return true; }
@@ -1252,7 +1256,7 @@
   function back() { const prev = hist.pop(); if (!prev) { go('home'); return; } if (cur.name === 'quiz' && quiz && !quiz.done) { hist.push(prev); confirmQuit(() => { quiz = null; hist.pop(); cur = prev; navHint = 'pop'; render(); }); return; } cur = prev; navHint = 'pop'; render(); window.scrollTo(0, 0); }
 
   const NAV = [['home', 'ホーム', 'home'], ['study', '勉強', 'book'], ['timer', 'タイマー', 'timer'], ['schedule', 'スケジュール', 'cal'], ['weak', '苦手', 'chart']];
-  const tabOf = n => ({ couple: 'timer', coupleIntro: 'timer', understand: 'study', quiz: 'study', result: 'study', weakUnit: 'weak', profile: 'home', examIntro: 'exam', examSchool: 'exam', examWarn: 'exam', examRun: 'exam', examResult: 'exam', goWarn: 'exam', goNext: 'exam', goResult: 'exam', mensetsu: 'exam', mensetsuRun: 'exam', mensetsuRes: 'exam' }[n] || n);
+  const tabOf = n => ({ couple: 'timer', coupleIntro: 'timer', understand: 'study', quiz: 'study', result: 'study', weakUnit: 'weak', profile: 'home', story: 'home', mikuji: 'home', examIntro: 'exam', examSchool: 'exam', examWarn: 'exam', examRun: 'exam', examResult: 'exam', goWarn: 'exam', goNext: 'exam', goResult: 'exam', mensetsu: 'exam', mensetsuRun: 'exam', mensetsuRes: 'exam' }[n] || n);
   // 「入試」タブは中学3年生だけに出す
   const navList = () => (isG3() ? NAV.slice(0, 2).concat([['exam', '入試', 'exam']], NAV.slice(2)) : NAV);
   function navHtml() {
@@ -1277,6 +1281,8 @@
     else if ((!S.tutorialDone || !S.profile) && cur.name !== 'tutorial' && cur.name !== 'title' && cur.name !== 'terms') cur = { name: 'tutorial', p: {} };
     else if (examOn() && cur.name !== 'examRun') cur = { name: 'examRun', p: {} };
     if (spk.mode !== 'idle' && (cur.name !== 'quiz' || !quiz || quiz.items[quiz.i] !== spk.it)) spkStop();
+    if (sto && cur.name !== 'story') stoStop();
+    if (mk && cur.name !== 'mikuji') { clearTimeout(mk.timer); mk = null; }
     if (mi && !['mensetsuRun', 'mensetsuRes'].includes(cur.name)) miClear(); // 面接の内容は残さない
     glowSync();
     const scr = me && !online() && NET_SCR[cur.name] ? offlineScr : SCREENS[cur.name] || SCREENS.home;
@@ -1445,6 +1451,188 @@
     };
   }
 
+  // ================= 期間限定（ふわりんのお届け・勉強みくじ） =================
+  const mdNum = a => a[0] * 100 + a[1];
+  const nowMd = () => { const d = new Date(); return mdNum([d.getMonth() + 1, d.getDate()]); };
+  const mdTxt = a => `${a[0]}/${a[1]}`;
+  // ---------- ふわりんのお届け（1/1〜3/31・勉強法のショート） ----------
+  const STO = SG.STORIES || [];
+  const storyOn = () => STO.length > 0 && nowMd() >= mdNum(SG.STORY_FROM) && nowMd() <= mdNum(SG.STORY_TO);
+  const storyGot = s => storyOn() && nowMd() >= mdNum(s.at);
+  function storySt() { const y = new Date().getFullYear(); if (S.story.y !== y || !Array.isArray(S.story.seen)) { S.story.y = y; S.story.seen = []; } return S.story; }
+  const storyNew = s => storyGot(s) && !storySt().seen.includes(s.id);
+  // ホームのいちばん上：とどいたものが丸くならぶ（まだ見ていないものが先）
+  function storyTray() {
+    if (!storyOn()) return '';
+    const got = STO.filter(storyGot), fresh = got.filter(storyNew), old = got.filter(s => !storyNew(s)).reverse();
+    const nx = STO.find(s => !storyGot(s));
+    const one = (s, isNew) => `<button class="st-i${isNew ? ' new' : ''}" data-act="story" data-id="${s.id}" aria-label="${esc(s.t)}（${isNew ? 'まだ見ていない' : 'もう見た'}）"><span class="st-ring"><span class="st-av" style="--sh:${s.hue}"><img src="${faceSrc(s.face)}" alt="" width="52" height="52"></span></span><small>${esc(s.n)}</small></button>`;
+    return `<section class="st-tray" aria-label="ふわりんのお届け">
+      <div class="st-head"><b>ふわりんのお届け</b><span class="sub">${fresh.length ? '新しい勉強法が届いたよ' : nx ? `次は ${mdTxt(nx.at)} に届くよ` : `${mdTxt(SG.STORY_TO)} まで見られるよ`}</span>${fresh.length ? `<span class="st-new">${fresh.length}</span>` : ''}</div>
+      <div class="st-row">${fresh.map(s => one(s, true)).join('')}${old.map(s => one(s, false)).join('')}${nx ? `<span class="st-i lock"><span class="st-ring"><span class="st-av">${ICON.gift}</span></span><small>${mdTxt(nx.at)} に届く</small></span>` : ''}</div>
+    </section>`;
+  }
+  let sto = null; // いま見ているお届け { id, i, timer, tok, hold }
+  function stoStop() { if (!sto) return; clearTimeout(sto.timer); if (sto.say) SPK.stopSay(); if (sto.offKey) sto.offKey(); sto = null; }
+  // 声で読むときの言葉（記号を読める形にする）
+  const stoPh = t => String(t).replace(/([、→])\|?/g, '$1|').split('|').filter(Boolean).map(x => `<span class="ph">${esc(x)}</span>`).join(''); // 言葉のとちゅうで改行しないように、まとまりに分ける
+  const stoRead = t => String(t).replace(/\|/g, '').replace(/(\d)〜(\d)/g, '$1から$2').replace(/〜/g, 'なになに').replace(/[「」『』！？!?]*…+/g, '。').replace(/[「」『』\n]/g, ' ').replace(/→/g, '、から、');
+  // 1まいごとの絵（動きは CSS）
+  const STO_ART = {
+    hook: s => `<div class="sx-hook">${s.big.split('\n').map((l, k) => `<span style="--k:${k}">${esc(l)}</span>`).join('')}</div>`,
+    if: s => `<div class="sx-if"><div style="--k:0"><i>もし</i><b>${stoPh(s.i)}</b></div><span class="sx-ar" style="--k:1" aria-hidden="true">↓</span><div class="hi" style="--k:2"><i>そしたら</i><b>${stoPh(s.d)}</b></div></div>`,
+    num: s => `<div class="sx-num"><b>${esc(s.n)}</b><span>${esc(s.u)}</span></div>`,
+    bars: s => `<div class="sx-bars">${s.r.map(([l, v, hi], k) => `<div class="${hi ? 'hi' : ''}" style="--k:${k}"><span>${esc(l)}</span><b>${v}<small>${esc(s.u)}</small></b><i><u style="width:${v}%"></u></i></div>`).join('')}</div>`,
+    steps: s => `<ol class="sx-steps">${s.s.map((x, k) => `<li style="--k:${k}"><i>${k + 1}</i><b>${stoPh(x)}</b></li>`).join('')}</ol>`,
+    vs: s => `<div class="sx-vs"><div style="--k:0"><small>${esc(s.l[0])}</small><span class="sx-bl one"><i></i><i></i><i></i></span><b>${esc(s.l[1])}</b></div><div class="hi" style="--k:1"><small>${esc(s.r[0])}</small><span class="sx-bl"><i></i><i></i><i></i></span><b>${esc(s.r[1])}</b></div></div>`,
+    days: s => `<div class="sx-days">${s.d.map(([a, b], k) => `<div style="--k:${k}"><small>${esc(a)}</small><i>${k + 1}</i><b>${esc(b)}</b></div>`).join('')}</div>`,
+    mix: () => { const row = a => a.split('').map((c, k) => `<i class="m${'＋−×'.indexOf(c)}" style="--k:${k}">${c}</i>`).join(''); return `<div class="sx-mix"><div><small>まとめて</small><p>${row('＋＋−−××')}</p></div><div class="hi"><small>まぜて</small><p>${row('＋×−＋−×')}</p></div></div>`; },
+    phone: () => `<div class="sx-phone"><div class="sx-ph"><span>${ICON.bell}ピコン！</span><span>${ICON.bell}ピコン！</span><span>${ICON.bell}ピコン！</span></div><div class="sx-ng" aria-hidden="true"><i>×</i><i>×</i></div></div>`,
+    app: s => `<div class="sx-app"><span class="sx-ic">${ICON[s.ic]}</span>${s.b.map((x, k) => `${k ? '<span class="sx-ar" aria-hidden="true">↓</span>' : ''}<b style="--k:${k}">${esc(x)}</b>`).join('')}</div>`,
+    qa: s => `<div class="sx-qa"><div style="--k:0"><i>Q</i><b>${stoPh(s.q)}</b></div><div class="hi" style="--k:2"><i>A</i><b>${stoPh(s.d)}</b></div></div>`,
+    flip: () => '<div class="sx-flip" role="img" aria-label="まちがいを、正しい答えに直す"><span class="x">×</span><span class="sx-ar r" aria-hidden="true">→</span><span class="o">○</span></div>',
+    ud: s => `<div class="sx-ud">${s.r.map(([l, d], k) => `<div class="${d}" style="--k:${k}"><i aria-hidden="true">${d === 'up' ? '↑' : '↓'}</i><b>${esc(l)}</b><small>${d === 'up' ? 'ふえる' : 'へる'}</small></div>`).join('')}</div>`,
+    hours: s => `<div class="sx-hours">${s.r.map(([l, v], k) => `<div style="--k:${k}"><span>${esc(l)}</span><b>${esc(v)}<small>時間</small></b></div>`).join('')}</div>`,
+    night: () => `<div class="sx-night"><span class="sx-ic">${ICON.moon}</span><p>${['英単語', '公式', '年号', '漢字'].map((x, k) => `<i style="--k:${k}">${x}</i>`).join('')}</p></div>`
+  };
+  const stoMs = s => Math.max(4600, Math.min(10000, 2600 + 95 * (s.h.length + s.f.length + (s.big || '').length + (s.s || s.b || []).join('').length + (s.i || s.q || '').length + (s.d && typeof s.d === 'string' ? s.d.length : 0))));
+  function storyScr(p) {
+    const s = STO.find(x => x.id === p.id);
+    if (!s || !storyGot(s)) { stoStop(); cur = { name: 'home', p: {} }; return home(); }
+    if (!sto || sto.id !== s.id) { stoStop(); sto = { id: s.id, i: 0, timer: 0, say: false, hold: null, offKey: null }; }
+    const my = sto; clearTimeout(my.timer); if (my.offKey) { my.offKey(); my.offKey = null; }
+    const n = s.s.length + 1, i = Math.min(my.i, n - 1), last = i === n - 1, sl = last ? null : s.s[i];
+    if (last && storyNew(s)) { storySt().seen.push(s.id); save(); }
+    const nextS = last ? STO.filter(storyNew)[0] : null;
+    const voiceOk = SPK.canSay('ja'), voice = voiceOk && !!S.story.voice;
+    const talk = last ? 'さいごまで見てくれて、ありがとう…やってみてね…' : sl.f;
+    const read = last ? stoRead(`まとめ。${s.sum}。`) : stoRead(sl.h.replace(/[！？…]+$/, '') + '。' + sl.f);
+    const ms = last ? 0 : Math.max(stoMs(sl), voice ? read.length * 170 + 900 : 0);
+    const bars = Array.from({ length: n }, (_, k) => `<i class="${k < i ? 'done' : k === i ? (last ? 'done' : 'cur') : ''}"><b style="animation-duration:${ms}ms"></b></i>`).join('');
+    // せりふは1文字ずつ出る（読み上げソフトには、まとめて伝える）
+    const typed = say(talk).split('').map((c, k) => `<i style="--c:${k}">${esc(c)}</i>`).join('');
+    const html = `<div class="shorts sto" style="--sh:${s.hue}" data-i="${i}">
+      <div class="sh-top"><div class="sh-bars" aria-hidden="true">${bars}</div>
+        <div class="sto-head"><span class="st-av" style="--sh:${s.hue}"><img src="${faceSrc('smile')}" alt="" width="30" height="30"></span><b>ふわりん</b><span class="sub">${mdTxt(s.at)} のお届け</span>
+          ${voiceOk ? `<button class="icon-btn sto-b" data-act="stoV" aria-pressed="${voice}" aria-label="声で読む：${voice ? 'オン' : 'オフ'}">${voice ? ICON.vol : ICON.mute}</button>` : ''}<button class="icon-btn sto-b" data-act="stoX" aria-label="とじる">${ICON.x}</button></div></div>
+      <div class="sh-stage">
+        ${i === 0 ? `<p class="sto-t">${ICON[s.ic]}${esc(s.t)}</p>` : ''}
+        ${last
+          ? `<div class="sx-end"><span class="sx-ic">${ICON.check}</span><small>きょうのまとめ</small><h2 class="sh-t">${stoPh(s.sum)}</h2><p class="sx-src">参考：${esc(s.src)}</p><p class="sx-src">合う勉強法は人によってちがうよ。ためしてみてね。</p></div>`
+          : `${i === 0 ? '' : `<h2 class="sh-t">${stoPh(sl.h)}</h2>`}${STO_ART[sl.a](sl)}${i === 0 ? `<h2 class="sh-t sub1">${stoPh(sl.h)}</h2>` : ''}${sl.note ? `<p class="sx-note">※${esc(sl.note)}</p>` : ''}`}
+        <div class="sto-f"><img src="${faceSrc(last ? 'love' : sl.face)}" alt="ふわりん" width="104" height="104" style="--n:${Math.max(2, Math.round(talk.length / 9))}"><div class="bubble" role="text" aria-label="${esc(say(talk))}"><span aria-hidden="true">${typed}</span></div></div>
+        ${i > 0 ? '<button class="sto-z l" data-act="stoP" aria-label="前へ"></button>' : ''}${last ? '' : '<button class="sto-z r" data-act="stoN" aria-label="次へ"></button>'}
+      </div>
+      <div class="sh-foot">${last ? `<button class="btn sh-go" data-act="stoGo">${esc(s.go[1])}</button><button class="btn primary sh-go" data-act="${nextS ? 'stoNext' : 'stoX'}">${nextS ? `次のお届け${ICON.chev}` : 'とじる'}</button>` : '<p class="sh-help">右をタップで次へ・左で前へ・長押しで一時停止</p>'}</div>
+    </div>`;
+    const step = d => { if (sto !== my) return; const k = i + d; if (k >= n) return; my.i = Math.max(0, k); render(); };
+    const shut = () => { stoStop(); back(); };
+    return {
+      html, docTitle: s.t,
+      h: {
+        stoX() { shut(); },
+        stoP(b, e) { if (e.detail === 0) step(-1); }, // キーボードで押したとき（タップは下の stage で受ける）
+        stoN(b, e) { if (e.detail === 0) step(1); },
+        stoV() { S.story.voice = !S.story.voice; save(); toast(S.story.voice ? '声をオンにしたよ' : '声をオフにしたよ'); render(); },
+        stoGo() { const to = s.go[0]; stoStop(); beep('tap'); go(to); },
+        stoNext() { beep('tap'); go('story', { id: nextS.id }, { replace: true }); }
+      },
+      after() {
+        const el = app.querySelector('.sto'); if (!el) return;
+        let left = ms, t0 = 0, held = false, spoken = !voice, down = 0, sx = 0, sy = 0;
+        const fin = () => {
+          if (sto !== my || cur.name !== 'story' || my.i !== i || last || held || left > 0 || !spoken) return;
+          if (document.querySelector('.modal-bg:not(.closing)')) { clearTimeout(my.timer); my.timer = setTimeout(fin, 600); return; } // お知らせが出ているあいだは待つ
+          step(1);
+        };
+        const arm = () => { if (last) return; t0 = Date.now(); clearTimeout(my.timer); my.timer = setTimeout(() => { left = 0; fin(); }, Math.max(0, left)); };
+        const hold = on => {
+          if (on === held) return; held = on; el.classList.toggle('paused', on);
+          if (on) { clearTimeout(my.timer); if (t0 && left > 0) left = Math.max(300, left - (Date.now() - t0)); t0 = 0; } else arm();
+        };
+        my.hold = hold;
+        if (my.say) SPK.stopSay();
+        my.say = voice;
+        if (voice) SPK.play([['ふわりん', 'f', read]], null, 'ja-JP').then(() => { spoken = true; fin(); });
+        if (appBg()) hold(true); else arm();
+        const stage = el.querySelector('.sh-stage');
+        stage.addEventListener('pointerdown', e => { down = Date.now(); sx = e.clientX; sy = e.clientY; hold(true); });
+        stage.addEventListener('pointerup', e => {
+          if (!down) return; const t = Date.now() - down; down = 0;
+          const dx = e.clientX - sx, dy = e.clientY - sy;
+          if (dy > 90 && dy > Math.abs(dx)) { shut(); return; } // 下へスワイプでとじる
+          if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) { hold(false); step(dx < 0 ? 1 : -1); return; }
+          hold(false);
+          if (t < 280) { const r = el.getBoundingClientRect(); step(e.clientX - r.left < r.width * 0.3 ? -1 : 1); }
+        });
+        stage.addEventListener('pointercancel', () => { down = 0; hold(false); });
+        stage.addEventListener('contextmenu', e => e.preventDefault());
+        const onKey = e => { if (sto !== my || document.querySelector('.modal-bg:not(.closing)')) return; if (e.key === 'ArrowRight') step(1); else if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'Escape') shut(); };
+        document.addEventListener('keydown', onKey);
+        my.offKey = () => document.removeEventListener('keydown', onKey);
+      }
+    };
+  }
+
+  // ---------- 勉強みくじ（12/26〜1/5・1日1回） ----------
+  const MK = SG.MIKUJI;
+  const mikujiOn = () => { const n = nowMd(); return n >= mdNum(MK.from) || n <= mdNum(MK.to); };
+  const mkToday = () => (S.miku.d === today() && S.miku.r ? S.miku.r : null);
+  let mk = null; // ひいているとちゅう { ph: 'shake' | 'pop', timer }
+  function mkDraw() {
+    const old = S.miku.r ? JSON.stringify(S.miku.r) : ''; // きのうと同じ言葉は出さない
+    const pick = a => { const b = a.filter(x => !old.includes(x)); const c = b.length ? b : a; return c[Math.floor(Math.random() * c.length)]; };
+    let w = Math.random() * sum(MK.ranks.map(r => r.w)); const rank = MK.ranks.find(r => (w -= r.w) < 0) || MK.ranks[0];
+    const g = +(S.profile && S.profile.grade), lv = rank.lv;
+    return {
+      n: rank.n, k: rank.k, face: rank.face, no: 1 + Math.floor(Math.random() * 50),
+      rows: MK.rows.filter(([id]) => id !== 'juken' || g === 3 || g === 8).map(([id, l]) => [l, pick(MK.t[id][lv])]),
+      sub: pick(SG.SUBJECTS.map(x => x.id)), item: pick(MK.item), time: pick(MK.time), word: pick(MK.word[lv])
+    };
+  }
+  const mkSub = r => { const x = SG.SUBJ[r.sub] || SG.SUBJ.ma; return x.id === 'ma' && S.profile && +S.profile.grade === 7 ? '算数' : x.name; };
+  const MK_BOX = '<svg class="mk-box" viewBox="0 0 120 170" aria-hidden="true"><g class="mk-stick"><rect x="56" y="6" width="9" height="62" rx="2" fill="#f3d9a4" stroke="#a9762c" stroke-width="1.5"/><rect x="56" y="6" width="9" height="13" rx="2" fill="#d8342f"/></g><path d="M22 44l18-14h40l18 14v104l-18 14H40l-18-14z" fill="#c62f2b"/><path d="M40 30h40l18 14-18 13H40L22 44z" fill="#e8584f"/><path d="M40 57h40v105H40z" fill="#d83c36"/><path d="M80 57l18-13v104l-18 14z" fill="#a82420"/><ellipse cx="60.5" cy="43" rx="8" ry="4.5" fill="#4a1210"/><path d="M22 60l18 13h40l18-13M22 138l18 13h40l18-13" fill="none" stroke="#ffd25e" stroke-width="3"/><rect x="45" y="80" width="30" height="62" rx="4" fill="#fff6e2"/><g fill="#8a1f1b" font-family="inherit" font-weight="900" font-size="15" text-anchor="middle"><text x="60" y="98">み</text><text x="60" y="116">く</text><text x="60" y="134">じ</text></g></svg>';
+  function mikujiCard() {
+    if (!mikujiOn()) return '';
+    const r = mkToday();
+    return `<button class="mk-card" data-act="nav" data-to="mikuji"><span class="mk-ci">${MK_BOX}</span><span class="grow"><small>お正月だけ・${mdTxt(MK.to)} まで</small>${r ? `<b>きょうの運勢は「${esc(r.n)}」</b><span>ラッキー教科：${esc(mkSub(r))}　タップで見る</span>` : '<b>勉強みくじ</b><span>きょうの運勢をひいてみよう</span>'}</span>${ICON.chev}</button>`;
+  }
+  function mikujiScr() {
+    if (!mikujiOn()) { cur = { name: 'home', p: {} }; return home(); }
+    const r = mk && mk.ph !== 'open' ? null : mkToday(); const opening = !!(mk && mk.ph === 'open');
+    if (!r) {
+      const ph = mk ? mk.ph : '';
+      const body = `<div class="mk-stage ${ph}">
+          <p class="mk-k">${mdTxt(MK.from)}〜${mdTxt(MK.to)} だけのお楽しみ</p><h2>勉強みくじ</h2>
+          <button class="mk-tap" data-act="draw" aria-label="みくじをひく" ${mk ? 'disabled' : ''}>${MK_BOX}</button>
+          ${fuwa(mk ? 'いいのが出ますように…' : 'みくじは1日1回だよ…今日の運勢は、なにかな…', mk ? 'fight' : 'sparkle')}
+          <button class="btn primary block mk-go" data-act="draw" ${mk ? 'disabled' : ''}>${mk ? 'ひいています…' : 'みくじをひく'}</button>
+        </div>`;
+      const draw = () => {
+        if (mk || mkToday()) return;
+        S.miku = { d: today(), r: mkDraw() }; save(); // ひいたらすぐ保存（ひき直しはできない）
+        const my = mk = { ph: 'shake', timer: 0 }; const on = () => mk === my && cur.name === 'mikuji';
+        beep('start'); render();
+        my.timer = setTimeout(() => {
+          if (!on()) return; my.ph = 'pop'; beep('tap'); render();
+          my.timer = setTimeout(() => { if (!on()) return; my.ph = 'open'; beep('done'); render(); window.scrollTo(0, 0); mk = null; }, RM ? 300 : 900);
+        }, RM ? 300 : 1500);
+      };
+      return { html: layout({ title: '勉強みくじ', back: true, body }), docTitle: '勉強みくじ', h: { draw } };
+    }
+    const more = nowMd() !== mdNum(MK.to);
+    const body = `<article class="mk-paper${opening ? ' open' : ''}">
+        <p class="mk-no">${md(today())}　第 ${esc(r.no)} 番</p>
+        <h2 class="mk-rank"><small>運勢</small>${esc(r.n)}</h2><p class="mk-kk">${esc(r.k)}</p>
+        <dl>${(r.rows || []).map(([l, t]) => `<div><dt>${esc(l)}</dt><dd>${esc(t)}</dd></div>`).join('')}</dl>
+        <div class="mk-luck"><div><small>ラッキー教科</small><b>${esc(mkSub(r))}</b></div><div><small>ラッキーアイテム</small><b>${esc(r.item)}</b></div><div><small>はかどる時間</small><b>${esc(r.time)}</b></div></div>
+      </article>
+      ${fuwa(r.word, r.face)}
+      <button class="btn primary block" data-act="luck">${ICON.pen}${esc(mkSub(r))}を勉強する</button>
+      <p class="sub mk-foot">${more ? 'また明日、新しいみくじをひけるよ。' : '今年のみくじは、きょうでおしまい。'}みくじはお楽しみ。いちばんの力は、毎日の勉強だよ。</p>`;
+    return { html: layout({ title: '勉強みくじ', back: true, body }), docTitle: '勉強みくじ', h: { luck() { if (SG.SUBJ[r.sub]) S.ui.sub = r.sub; save(); beep('tap'); go('study'); } } };
+  }
+
   // ================= home =================
   function greet() {
     const h = new Date().getHours();
@@ -1474,7 +1662,9 @@
       : `<button class="big-btn${S.timer.cp && cpReady() && online() ? ' cp' : ''}" data-act="bigStart"><span class="big-ring" aria-hidden="true"></span>${ICON.play}<b>勉強タイマーを<br>始める</b><span>${LOC[S.timer.loc].name}で勉強する${S.timer.night ? '・徹夜モード' : ''}${S.timer.cp && cpReady() && online() ? `・${esc(S.couple.p.name)}さんと` : ''}</span></button>`;
     const locSeg = a ? '' : `<div class="seg loc-seg mini" role="radiogroup" aria-label="勉強する場所">${LOCS.map(l => `<button role="radio" aria-checked="${S.timer.loc === l.id}" class="${S.timer.loc === l.id ? 'on ac' : ''}" data-act="hloc" data-v="${l.id}">${ICON[l.icon]}${l.name}</button>`).join('')}</div>`;
     const body = `
+      ${storyTray()}
       <div class="home-greet">${fuwa(`${p.name}、${g}`, face, 'sm')}</div>
+      ${mikujiCard()}
       <section class="big-start" aria-label="勉強タイマー">
         ${bigStart}
         ${locSeg}
@@ -1502,6 +1692,7 @@
       html: layout({ head: `<div class="brand grow"><img src="img/icon-192.png" alt="" width="30" height="30"><h1>Study <b>Go</b></h1></div><button class="me-chip" data-act="nav" data-to="profile" aria-label="プロフィール（Lv.${myLv()}）">${avatarHtml({ size: 30, noDeco: true })}<b>Lv.${myLv()}</b></button><button class="icon-btn" data-act="nav" data-to="settings" aria-label="設定">${ICON.gear}</button>`, body }),
       h: {
         weakUnit(b) { go('weakUnit', { u: b.dataset.u }); },
+        story(b) { beep('tap'); go('story', { id: b.dataset.id }); },
         hloc(b) { S.timer.loc = b.dataset.v; save(); beep('tap'); render(); },
         tnight() { if (!T.a) nightToggle(); },
         tcp() { if (!T.a) cpToggle(); },
@@ -1648,9 +1839,32 @@
     if (mode === 'order') { const src = q.order.concat(q.extra || []); let t = R.shuffle(src); for (let k = 0; k < 5 && t.join(' ') === q.order.join(' '); k++) t = R.shuffle(src); it.tiles = t; it.picked = []; }
     return it;
   }
+  // スタディーズに入る前の、まん中のクルクル（出ているあいだに問題を作る）
+  const LOAD_MS = 800;
+  let qLoad = null; // { el }
+  function qLoadEnd() { if (!qLoad) return; const el = qLoad.el; qLoad = null; if (RM || typeof el.animate !== 'function') { el.remove(); return; } el.style.pointerEvents = 'none'; anim(el, [{ opacity: 1 }, { opacity: 0 }], 220, EASE_OUT, { fill: 'forwards' }); setTimeout(() => el.remove(), 230); }
   function startQuiz(uid, reviewOnly, opt) {
-    opt = opt || {};
+    if (qLoad) return;
     if (!online()) { offlineModal('スタディーズ'); return; }
+    if (reviewOnly && !wrongOf(uid).some(id => SG.byId(id))) { toast('復習する問題はないよ'); return; }
+    const el = document.createElement('div'); el.className = 'qload'; el.setAttribute('role', 'status');
+    el.innerHTML = `<div class="ql-c"><span class="ql-ring" aria-hidden="true"></span><img src="${faceSrc('fight')}" alt="" width="64" height="64"></div><b>問題を準備しているよ…</b>`;
+    document.body.appendChild(el); anim(el, [{ opacity: 0 }, { opacity: 1 }], 200, EASE_OUT);
+    const my = qLoad = { el }, from = cur, who = me, t0 = Date.now(); const ok = () => qLoad === my && cur === from && me === who;
+    setTimeout(() => {
+      if (!ok()) { if (qLoad === my) qLoadEnd(); return; }
+      let q = null; try { q = makeQuiz(uid, reviewOnly, opt); } catch (e) { qLoadEnd(); throw e; }
+      setTimeout(() => {
+        if (!ok() || !q) { if (qLoad === my) qLoadEnd(); return; }
+        q.start = Date.now(); quiz = q;
+        beep('start');
+        go('quiz', {}, { replace: cur.name === 'result' || cur.name === 'quiz' });
+        qLoadEnd();
+      }, Math.max(0, LOAD_MS - (Date.now() - t0)));
+    }, 60);
+  }
+  function makeQuiz(uid, reviewOnly, opt) {
+    opt = opt || {};
     const u = SG.UNIT[uid]; const bank = SG.bank(uid);
     const wrong = wrongOf(uid);
     let main = [], rev = [];
@@ -1659,12 +1873,12 @@
     const fresh = list => R.shuffle(list).sort((a, b) => (seenIds.has(a.id) ? 1 : 0) - (seenIds.has(b.id) ? 1 : 0));
     if (opt.essay) {
       main = fresh(bank.filter(q => q.w === 'essay')).slice(0, 3);
-      if (!main.length) return;
+      if (!main.length) return null;
     } else if (oralU(u) && !reviewOnly) {
       main = bank.slice(); // スピーキング・リスニングテスト：10題を順番どおりに
     } else if (reviewOnly) {
       main = R.shuffle(wrong).slice(0, 20).map(id => SG.byId(id)).filter(Boolean);
-      if (!main.length) { toast('復習する問題はないよ'); return; }
+      if (!main.length) return null;
     } else {
       const n = u.adv ? 10 : u.nyushi ? 20 : R.int(10, 20);
       const nr = wrong.length ? Math.min(wrong.length, R.int(1, 3)) : 0;
@@ -1679,9 +1893,7 @@
       if (!ne && main.length) { const e = fresh(bank.filter(q => q.w === 'essay' && !revIds.has(q.id)))[0]; if (e) main[main.length - 1] = e; }
     }
     const items = main.map(q => Object.assign(decideMode(q), { rv: !!reviewOnly })).concat(rev.map(q => Object.assign(decideMode(q), { rv: true })));
-    quiz = { uid, review: !!reviewOnly, essayOnly: !!opt.essay, items, i: 0, start: Date.now(), done: false, nMain: main.length };
-    beep('start');
-    go('quiz', {}, { replace: cur.name === 'result' || cur.name === 'quiz' });
+    return { uid, review: !!reviewOnly, essayOnly: !!opt.essay, items, i: 0, start: Date.now(), done: false, nMain: main.length };
   }
   function confirmQuit(yes) {
     modal({ title: '問題をやめる？', body: fuwa('いまやめると、この回の結果は記録されないよ…', 'sad', 'sm'), buttons: [{ label: '続ける', cls: 'primary' }, { label: 'やめる', cls: 'danger', act: () => { quiz = null; yes(); } }] });
@@ -2960,6 +3172,9 @@
   // 各テストの最新の結果（失格はのぞく）
   // 分析などで使うテストの名前（公立高校入試問題は「国語（公立）」のように分ける）
   const xName = ex => (SG.SUBJ[ex.sub] ? SG.SUBJ[ex.sub].name : ex.short) + (ex.cat === 'pub' ? '（公立）' : '');
+  const XTABS = [['test', 'テスト', 'exam'], ['sch', '志望校', 'school'], ['ana', '分析', 'chart']]; // 入試タブの中の3つのページ
+  const XCAT_S = { mock: '私立・公立対策', pub: '公立高校' };
+  let xTab = 'test', xCat = null;
   const XCATS = [{ id: 'mock', t: '私立・公立 入試対策' }, { id: 'pub', t: '公立高校入試問題' }];
   const latestOf = id => { const rs = S.exam.res.filter(r => r.id === id && r.reason !== 'left'); return rs.length ? rs[rs.length - 1] : null; };
 
@@ -3222,32 +3437,45 @@
         </div></div>`).join('')}
         ${[...new Set(regs.filter(({ x }) => !x.custom).map(({ x }) => x.pref))].map(id => `<p class="xs-rule">${esc(prefById(id).rule)}</p>`).join('')}${regs.some(({ x }) => x.custom) ? '<p class="xs-rule">自分で登録した高校は、入力した偏差値・入試の教科で計算しています。くわしい入試のしくみは、学校の募集要項で確認してください。</p>' : ''}
       </section>` : '';
-    const xCard = ex => {
-        const rs = res.filter(r => r.id === ex.id); const ok = rs.filter(r => r.reason !== 'left');
-        const best = ok.length ? Math.max(...ok.map(r => r.sc)) : null; const last = rs[rs.length - 1];
-        return `<article class="card xcard">
-          <div class="xc-top"><span class="unit-ico" style="background:${subColor(ex.sub)};color:${subInk(ex.sub)}">${SG.SUBJ[ex.sub] ? SG.SUBJ[ex.sub].short : '英'}</span><div class="grow"><h2 class="xc-t">【${esc(ex.title)}】</h2><div class="meta"><span class="tag">中3</span><span class="tag">${ex.min}分</span><span class="tag">${ex.total}点満点</span><span class="tag">大問${ex.parts.length}</span><span class="tag">${exItems(ex).length}問</span>${rs.length ? `<span class="tag ac">${rs.length}回受けた</span>` : ''}</div></div></div>
-          <ol class="xc-parts">${ex.parts.map(p => `<li><b>大問${p.no}</b><span>${esc(p.title)}</span></li>`).join('')}</ol>
-          <div class="xc-stats"><div><b>${best === null ? '—' : best}</b><small>ベスト</small></div><div><b>${last ? last.sc : '—'}</b><small>前回</small></div><div class="xc-goal"><b>${need === null ? '—' : need}</b><small>目標</small></div></div>
-          <button class="btn primary block" data-act="take" data-id="${ex.id}">${ICON.pen}テストを受ける</button>
-        </article>`;
+    // ---------- 上のまとめ（第1志望・目標・いまの偏差値） ----------
+    const hero = `<button class="xt-hero" data-act="xtab" data-v="sch" aria-label="志望校を見る">
+        <span class="xt-h1"><span class="xg-ic">${ICON.school}</span><span class="grow"><small>${s1 ? '第1志望' : '志望校'}</small><b>${s1 ? esc(schLabel(s1)) : 'まだ登録していません'}</b></span>${ICON.chev}</span>
+        <span class="xt-h2"><span><small>目標の偏差値</small><b>${goal === null ? '—' : goal}</b></span><span><small>必要な点数</small><b>${need === null ? '—' : `${need}<small>点</small>`}</b></span><span><small>いまの偏差値</small><b>${myDev === null ? '—' : myDev}</b></span></span>
+      </button>`;
+    // ---------- テスト ----------
+    const xRow = ex => {
+      const ok = res.filter(r => r.id === ex.id && r.reason !== 'left'); const best = ok.length ? Math.max(...ok.map(r => r.sc)) : null;
+      return `<button class="xt-row" data-act="exam" data-id="${ex.id}"><span class="unit-ico" style="background:${subColor(ex.sub)};color:${subInk(ex.sub)}">${SG.SUBJ[ex.sub] ? SG.SUBJ[ex.sub].short : '英'}</span><span class="grow"><b>${subName(ex.sub)}</b><small>${ex.min}分・大問${ex.parts.length}・${exItems(ex).length}問</small></span>${best === null ? '<span class="xt-st">まだ</span>' : `<span class="xt-sc${need !== null && best >= need ? ' ok' : ''}"><small>ベスト</small><b>${best}<small>点</small></b></span>`}${ICON.chev}</button>`;
     };
-    const talk = rec ? `志望校に${rec.k}が多いから、【${CAT_T[rec.cat]}】から解いてみよう…。とちゅうでアプリから出ると失格になるから気をつけてね…`
-      : !regs.length ? '志望校を登録すると、必要な点数やおすすめのテストがわかるよ…。本番と同じように、45分で解いてみよう…'
-      : '本番と同じように、45分で解いてみよう…。とちゅうでアプリから出ると失格になるから気をつけてね…';
-    const cats = rec ? XCATS.slice().sort((a, b) => (b.id === rec.cat) - (a.id === rec.cat)) : XCATS;
-    const body = `${fuwa(talk, 'fight')}
-      ${goalCard}
+    const cats = XCATS.filter(c => EXAMS.some(ex => (ex.cat || 'mock') === c.id));
+    const cat = cats.find(c => c.id === (xCat || (rec ? rec.cat : cats[0].id))) || cats[0];
+    const secTest = () => `${fuwa(!s1 ? '志望校を登録すると、必要な点数やおすすめがわかるよ…' : rec ? `志望校に${rec.k}が多いから、「${XCAT_S[rec.cat]}」がおすすめだよ…` : '本番と同じように、時間をはかって解いてみよう…', 'fight', 'sm')}
       ${goSection()}
       ${miCard()}
-      ${infoHtml}
-      ${examAnalysis()}
-      ${cats.map(c => { const list = EXAMS.filter(ex => (ex.cat || 'mock') === c.id); return list.length ? `<div class="sec-title xcat-t" id="xcat-${c.id}">${ICON.exam}${c.t}${rec && rec.cat === c.id ? '<span class="tag xs-recx">おすすめ</span>' : ''}</div>${c.id === 'pub' ? '<p class="sub xcat-sub">公立高校の入試の形に合わせた問題だよ。</p>' : ''}${list.map(xCard).join('')}` : ''; }).join('')}
-      ${res.length ? `<div class="sec-title">これまでの結果</div><section class="card tight">${res.slice().reverse().slice(0, 10).map(r => { const ex = examById(r.id); return `<button class="kv xrow" data-act="res" data-r="${r.rid}"><span class="grow"><b>${ex ? esc(ex.short || ex.title) : 'テスト'}</b><small>${exWhen(r.t)}・${exDur(r.used)}</small></span><span class="tag ${r.reason === 'left' ? 'ng' : r.reason === 'time' ? 'warn' : 'ok'}">${XREASON[r.reason] || ''}</span><b class="xrow-sc">${r.sc}<small>点</small></b></button>`; }).join('')}</section>` : ''}`;
+      <div class="sec-title">${ICON.exam}教科ごとの入試問題</div>
+      <div class="seg xt-cat" role="tablist" aria-label="問題の種類">${cats.map(c => `<button role="tab" aria-selected="${c === cat}" class="${c === cat ? 'on' : ''}" data-act="xcat" data-v="${c.id}">${XCAT_S[c.id]}${rec && rec.cat === c.id ? '<span class="xt-rec">おすすめ</span>' : ''}</button>`).join('')}</div>
+      <section class="card tight xt-list">${EXAMS.filter(ex => (ex.cat || 'mock') === cat.id).map(xRow).join('')}</section>
+      <button class="btn ghost sm block" data-act="xiTips">${ICON.alert}受ける前の注意点</button>`;
+    // ---------- 分析と記録 ----------
+    const hist2 = res.length ? `<div class="sec-title">これまでの結果</div><section class="card tight">${res.slice().reverse().slice(0, 10).map(r => { const ex = examById(r.id); return `<button class="kv xrow" data-act="res" data-r="${r.rid}"><span class="grow"><b>${ex ? esc(ex.short || ex.title) : 'テスト'}</b><small>${exWhen(r.t)}・${exDur(r.used)}</small></span><span class="tag ${r.reason === 'left' ? 'ng' : r.reason === 'time' ? 'warn' : 'ok'}">${XREASON[r.reason] || ''}</span><b class="xrow-sc">${r.sc}<small>点</small></b></button>`; }).join('')}</section>` : '';
+    const secAna = () => (examAnalysis() + hist2) || `${fuwa('テストを受けると、ここに教科ごとの点数と、苦手な大問が出るよ…', 'normal')}<button class="btn primary block" data-act="xtab" data-v="test">${ICON.pen}テストをえらぶ</button>`;
+    const tab = XTABS.some(t => t[0] === xTab) ? xTab : 'test';
+    const body = `<div class="seg xt-tabs" role="tablist" aria-label="入試タブの中のページ">${XTABS.map(([id, l, ic]) => `<button role="tab" aria-selected="${id === tab}" class="${id === tab ? 'on ac' : ''}" data-act="xtab" data-v="${id}">${ICON[ic]}${l}</button>`).join('')}</div>
+      <div class="xt-body">${tab === 'sch' ? '' : hero}${tab === 'sch' ? goalCard + infoHtml : tab === 'ana' ? secAna() : secTest()}</div>`;
     return {
       html: layout({ title: '入試', body }), docTitle: '入試',
       h: {
-        take(b) { xw = { id: b.dataset.id, bat: null, conf: false }; go('examWarn'); },
+        xtab(b) { if (b.dataset.v === tab) return; xTab = b.dataset.v; beep('tap'); render(); window.scrollTo(0, 0); },
+        xcat(b) { if (b.dataset.v === cat.id) return; xCat = b.dataset.v; beep('tap'); render(); },
+        // 教科を押すと、くわしい内容が下から出る
+        exam(b) {
+          const ex = examById(b.dataset.id); if (!ex) return; beep('tap');
+          const rs = res.filter(r => r.id === ex.id), ok = rs.filter(r => r.reason !== 'left'), last = rs[rs.length - 1];
+          modal({ title: ex.title, body: `<div class="xcard"><div class="meta"><span class="tag">中3</span><span class="tag">${ex.min}分</span><span class="tag">${ex.total}点満点</span><span class="tag">${exItems(ex).length}問</span>${rs.length ? `<span class="tag ac">${rs.length}回受けた</span>` : ''}</div>
+              <ol class="xc-parts">${ex.parts.map(p => `<li><b>大問${p.no}</b><span>${esc(p.title)}</span></li>`).join('')}</ol>
+              <div class="xc-stats"><div><b>${ok.length ? Math.max(...ok.map(r => r.sc)) : '—'}</b><small>ベスト</small></div><div><b>${last ? last.sc : '—'}</b><small>前回</small></div><div class="xc-goal"><b>${need === null ? '—' : need}</b><small>目標</small></div></div></div>`,
+            buttons: [{ label: 'とじる' }, { label: 'テストを受ける', cls: 'primary', act: () => { xw = { id: ex.id, bat: null, conf: false }; go('examWarn'); } }] });
+        },
         goTake(b) { xw = null; go('goWarn', { mid: b.dataset.m }); },
         goCont(b) { goCd = null; go('goNext', { mid: b.dataset.m }); },
         goRes(b) { go('goResult', { mid: b.dataset.m }); },
@@ -3256,7 +3484,7 @@
         xiTips() { xi = null; go('examIntro', { step: 2 }); },
         sch(b) { beep('tap'); go('examSchool', { slot: +b.dataset.slot }); },
         mi() { beep('tap'); go('mensetsu'); },
-        toCat(b) { const el = document.getElementById('xcat-' + b.dataset.c); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+        toCat(b) { xTab = 'test'; xCat = b.dataset.c; beep('tap'); render(); const el = app.querySelector('.xt-cat'); if (el) window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.scrollY - 120)); }
       }
     };
   }
@@ -3779,32 +4007,19 @@
   // ---------- 入試タブの Go模試 のカード ----------
   function goCard(m) {
     const a = goAtt(m.id); const k = a ? a.subs.length : 0; const run = !!(S.exam.cur && S.exam.cur.go === m.id);
-    const totalMax = sum(m.subs.map(id => examById(id).total));
-    let st, btn;
+    let act = 'goTake', sub = '5教科・各45分・1回だけ', right = '<span class="tag ac">受ける</span>';
     if (a && a.fin) {
       const s1 = mySchools().find(Boolean); const j = s1 ? goJudge(a, s1) : null;
-      st = `<div class="xgo-res"><div><small>合計</small><b>${sum(a.subs.map(r => r.sc))}<small>/${totalMax}</small></b></div><div><small>5教科 偏差値</small><b>${goDev(a, 5)}</b></div>${j ? `<div><small>${esc(s1.n)}</small>${goGradeTag(j.g)}</div>` : ''}</div>`;
-      btn = `<button class="btn primary block" data-act="goRes" data-m="${m.id}">${ICON.chart}結果と見直し</button>`;
-    } else if (a || run) {
-      st = `<p class="xgo-st">${ICON.timer}<span>とちゅうです。次は<b>${subName(examById(m.subs[k]).sub)}</b>から（もどることはできません）</span></p>`;
-      btn = `<button class="btn primary block" data-act="goCont" data-m="${m.id}">${ICON.play}続きを受ける</button>`;
-    } else {
-      st = '<p class="xgo-st">まだ受けていません。<b>1回だけ</b>受けられます。</p>';
-      btn = `<button class="btn primary block" data-act="goTake" data-m="${m.id}">${ICON.pen}Go模試を受ける</button>`;
-    }
-    return `<article class="card xgo">
-        <div class="xgo-top"><span class="xgo-ic" aria-hidden="true">GO</span><div class="grow"><h2 class="xc-t">${esc(m.title)}</h2><div class="meta"><span class="tag">中3</span><span class="tag">5教科</span><span class="tag">各45分</span><span class="tag">${totalMax}点満点</span><span class="tag warn">1回だけ</span></div></div></div>
-        ${goFlow(m, a, a && !a.fin ? k : -1)}
-        ${st}
-        ${btn}
-      </article>`;
+      act = 'goRes'; sub = `5教科の偏差値 ${goDev(a, 5)}・結果と見直し`;
+      right = `${j ? goGradeTag(j.g) : ''}<span class="xt-sc"><small>合計</small><b>${sum(a.subs.map(r => r.sc))}<small>点</small></b></span>`;
+    } else if (a || run) { act = 'goCont'; sub = `とちゅうです。次は${subName(examById(m.subs[k]).sub)}から`; right = '<span class="tag warn">続きから</span>'; }
+    return `<button class="xt-row" data-act="${act}" data-m="${m.id}"><span class="xgo-ic" aria-hidden="true">GO</span><span class="grow"><b>${esc(m.title)}</b><small>${sub}</small></span>${right}${ICON.chev}</button>`;
   }
   function goSection() {
     const list = GOM.filter(goOpen); const soon = GOM.filter(m => !goOpen(m));
     if (!list.length && !soon.length) return '';
     return `<div class="sec-title" id="xgo">${ICON.medal}Go模試<span class="tag xs-recx">本番形式</span></div>
-      <p class="sub xcat-sub">これまでの私立・公立の入試の形をまとめた、本番と同じ流れの模試だよ。国語 → 英語 → 数学 → 理科 → 社会を、45分ずつ続けて受けるよ。</p>
-      ${list.map(goCard).join('')}
+      ${list.length ? `<section class="card tight xt-list">${list.map(goCard).join('')}</section>` : ''}
       ${soon.length ? `<p class="sub xgo-soon">${ICON.lock}${soon.map(m => `${esc(m.title)}は、${m.open[1] + 1}月${m.open[2] > 1 ? m.open[2] + '日' : ''}になると受けられるようになります。`).join('')}</p>` : ''}`;
   }
 
@@ -3965,11 +4180,7 @@
   // ---------- 入試タブのカード ----------
   function miCard() {
     return `<div class="sec-title" id="xmi">${ICON.mic}面接テスト<span class="beta">Beta</span></div>
-      <article class="card mi-card">
-        <div class="mi-ct"><span class="mi-cf">${miFace()}</span><div class="grow"><h2 class="xc-t">【高校入試 面接テスト】</h2><div class="meta"><span class="tag">${SG.men.TOTAL_MIN}分</span><span class="tag">50点満点</span><span class="tag">質問${SG.MEN_Q.length}問から</span><span class="tag ac">何回でも</span></div></div></div>
-        <p class="sub">面接官の質問に、声で答える練習だよ。答えに合わせて、面接官がさらにくわしく聞いてくることもあるよ。答えはどこにも記録されないから、安心して練習してね。</p>
-        <button class="btn primary block" data-act="mi">${ICON.mic}面接テストへ</button>
-      </article>`;
+      <section class="card tight xt-list"><button class="xt-row" data-act="mi"><span class="mi-cf">${miFace()}</span><span class="grow"><b>面接の練習</b><small>${SG.men.TOTAL_MIN}分・50点満点・何回でも</small></span>${ICON.chev}</button></section>`;
   }
   // 面接官（メガネとネクタイのふわりん）
   const MI_TIE = '<g stroke-linejoin="round"><path d="M38.6 78.5l5.4-1.6 5.4 1.8-3 4.6h-5z" fill="#2b5fc4" stroke="#173a80" stroke-width="1"/><path d="M41.4 83.3h5l3.2 12-5.8 4.6-5.6-4.8z" fill="#3d7bea" stroke="#173a80" stroke-width="1"/><path d="M40.6 88.6l7.6 2.6M39.6 93l9 3" stroke="#9cc0ff" stroke-width="1.3" fill="none"/></g>';
@@ -4517,7 +4728,7 @@
   }
 
   // ================= boot =================
-  const SCREENS = { title: titleScr, login: loginScr, signup: signupScr, terms: termsScr, tutorial, home, study, understand, quiz: quizScreen, result, weak, weakUnit, timer, schedule, settings, profile: profileScr, exam: examScr, mensetsu, mensetsuRun, mensetsuRes, examIntro, examSchool, examWarn, examRun, examResult, goWarn, goNext, goResult, couple, coupleIntro };
+  const SCREENS = { title: titleScr, login: loginScr, signup: signupScr, terms: termsScr, tutorial, home, study, understand, quiz: quizScreen, result, weak, weakUnit, timer, schedule, settings, profile: profileScr, exam: examScr, mensetsu, mensetsuRun, mensetsuRes, examIntro, examSchool, examWarn, examRun, examResult, goWarn, goNext, goResult, couple, coupleIntro, story: storyScr, mikuji: mikujiScr };
   // 「ログインしたままにする」のアカウント、またはこのタブでログイン中のアカウントに自動で入る
   (function autoLogin() {
     const id = ACC.keep || sesGet(); const a = id && accFind(id);
