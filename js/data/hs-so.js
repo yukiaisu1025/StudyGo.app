@@ -1,4 +1,4 @@
-/* Study Go — 高校（Beta）社会
+/* Study Go — 高校社会
    地理総合・地理探究・歴史総合・日本史探究・世界史探究・公共・倫理・政治経済 */
 (function (SG) {
   'use strict';
@@ -24,6 +24,7 @@
     return [[order, 4, '年代の並べかえ'], [year, 3, 'できごとの年']];
   }
   const U = (id, spec) => SG.HS.unit('so', id, spec);
+  SG.HS.so = { T, P, timeline };   // hs2-so.js でも使う
 
   // ---------- 地理総合 ----------
   U('h-g-sogo', {
