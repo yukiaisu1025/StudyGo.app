@@ -4546,7 +4546,7 @@
         <div class="kv"><span style="color:var(--ng)">このアカウントの記録をすべて削除</span><button class="btn sm danger" data-act="reset">削除</button></div>
         ${isGuest() ? '' : '<div class="kv"><span style="color:var(--ng)">アカウントを削除</span><button class="btn sm danger" data-act="delacc">削除</button></div>'}
       </section>
-      <section class="card" style="text-align:center"><img src="img/icon-192.png" alt="Study Go のアイコン" width="72" height="72" style="width:72px;border-radius:18px"><div style="font-weight:800;margin-top:6px">Study Go</div><div class="sub">バージョン ${VERSION}・問題数 ${SG.UNITS.reduce((a, u) => a + (u.nq || u.n), 0).toLocaleString()}問</div></section>`;
+      <section class="card" style="text-align:center"><img src="img/icon-192.png" alt="Study Go のアイコン" width="72" height="72" style="width:72px;border-radius:18px"><div style="font-weight:800;margin-top:6px">Study Go</div><div class="sub">バージョン ${VERSION}（v1 Finished）・問題数 ${SG.UNITS.reduce((a, u) => a + (u.nq || u.n), 0).toLocaleString()}問</div></section>`;
     return {
       html: layout({ title: '設定', back: true, right: '', body }), docTitle: '設定',
       h: {
