@@ -1,4 +1,4 @@
-/* Study Go — 高校（Beta）理科
+/* Study Go — 高校理科（追加の問題は hs2-sc.js）
    科学と人間生活・物理・化学・生物・地学（基礎・発展）・理数探究基礎 */
 (function (SG) {
   'use strict';
@@ -14,6 +14,7 @@
     return { q, a: A, inp: 'num', un, ch: c, exp };
   }
   const U = (id, spec) => SG.HS.unit('sc', id, spec);
+  SG.HS.sc = { T, N, r, sup }; // hs2-sc.js でも使う
 
   // ---------- 科学と人間生活 ----------
   U('h-s-life', {
