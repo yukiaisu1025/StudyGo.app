@@ -1822,7 +1822,7 @@ main > .spk-note { margin-bottom: 12px; }
 .sto-f .bubble::before { left: calc(50% - 6px); bottom: -7px; transform: rotate(-45deg); }
 .sto-f .bubble i { font-style: normal; animation: stoch .01s linear calc(.25s + var(--c) * .05s) backwards; }
 .sto .sh-foot { min-height: 54px; align-items: center; justify-content: center; } .sto .sh-foot .sh-go { font-size: 15px; padding: 8px 10px; } .sto .sh-help { margin: 0; }
-.sto .ph { display: inline-block; } .sto .sh-go .ic { color: inherit; }
+.sto .ph, .mk-paper .ph { display: inline-block; } .sto .sh-go .ic { color: inherit; }
 .sto.paused * { animation-play-state: paused !important; }
 @keyframes stotalk { from { transform: none; } to { transform: translateY(-7px) rotate(-3deg) scale(1.04); } }
 @keyframes stoch { from { opacity: 0; } }
@@ -1887,7 +1887,7 @@ main > .spk-note { margin-bottom: 12px; }
 .mk-paper.open { animation: mkopen 1s cubic-bezier(.32, .72, 0, 1); }
 @keyframes mkopen { from { clip-path: inset(0 -20px 100% -20px); transform: translateY(-14px); } to { clip-path: inset(0 -20px -40px -20px); transform: none; } }
 .mk-no { margin: 2px 0 0; text-align: center; font-size: 13px; font-weight: 800; color: #7a4a40; } .mk-paper .mk-rank { display: block; margin: 0; text-align: center; font-size: 56px; font-weight: 900; line-height: 1.2; color: #b3231f; } .mk-rank small { display: block; font-size: 12px; color: #7a4a40; font-weight: 800; } .mk-kk { margin: 0 0 12px; text-align: center; font-weight: 800; font-size: 14.5px; }
-.mk-paper dl { margin: 0; border-top: 1.5px solid #d9a49a; } .mk-paper dl > div { display: grid; grid-template-columns: 5.6em 1fr; gap: 8px; padding: 9px 4px; border-bottom: 1px dashed #dcbfae; } .mk-paper dt { font-weight: 900; font-size: 14px; color: #a52824; } .mk-paper dd { margin: 0; font-size: 14px; line-height: 1.6; font-weight: 700; }
+.mk-paper dl { margin: 0; border-top: 1.5px solid #d9a49a; } .mk-paper dl > div { display: grid; grid-template-columns: 4.4em 1fr; gap: 8px; padding: 9px 2px; border-bottom: 1px dashed #dcbfae; } .mk-paper dt { font-weight: 900; font-size: 14px; color: #a52824; } .mk-paper dd { margin: 0; font-size: 14px; line-height: 1.6; font-weight: 700; }
 .mk-luck { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 14px; } .mk-luck > div { background: #fbe9d3; border-radius: 10px; padding: 8px 4px; text-align: center; min-width: 0; } .mk-luck small { display: block; font-size: 10.5px; font-weight: 800; color: #7a4a40; white-space: nowrap; } .mk-luck b { font-size: 13px; font-weight: 900; line-height: 1.4; display: block; }
 .mk-foot { margin: 12px 4px 0; font-size: 12px; text-align: center; }
 @media (prefers-reduced-motion: reduce) { .mk-stage.shake .mk-tap .mk-box, .mk-paper.open { animation: none; } }
