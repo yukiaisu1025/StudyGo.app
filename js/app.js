@@ -1369,10 +1369,10 @@
   // ================= tutorial =================
   let tut = null;
   const GENDERS = [['boy', '男子'], ['girl', '女子'], ['none', '答えない']];
-  // 学年（7 = 小学生・Beta、8 = 高校生・Beta）
-  const GRADES = [[7, '小学生（3〜6年・Beta）'], [1, '中学1年生'], [2, '中学2年生'], [3, '中学3年生'], [8, '高校生（Beta）']];
+  // 学年（7 = 小学生、8 = 高校生・Beta）
+  const GRADES = [[7, '小学生（3〜6年）'], [1, '中学1年生'], [2, '中学2年生'], [3, '中学3年生'], [8, '高校生（Beta）']];
   const uSubName = u => (u.elem && u.sub === 'ma' ? '算数' : SG.SUBJ[u.sub].name);
-  const gradeName = g => (+g === 7 ? '小学生（Beta）' : +g === 8 ? '高校生（Beta）' : g ? `中学${g}年生` : '—');
+  const gradeName = g => (+g === 7 ? '小学生' : +g === 8 ? '高校生（Beta）' : g ? `中学${g}年生` : '—');
   const JUKU = [['juku', '塾に通っている'], ['tutor', '家庭教師がいる'], ['both', '塾も家庭教師も'], ['none', 'どちらもない']];
   // ショート式の説明カード（短い言葉だけ・自動で次へ）
   const FEATS = [
@@ -1748,8 +1748,8 @@
     const body = `
       ${online() ? '' : `<p class="off-banner">${ICON.wifiOff}<span>オフラインのため、アンダースタンドとスタディーズは使えないよ</span></p>`}
       <div class="seg subj-tabs" role="tablist">${SG.SUBJECTS.map(s => `<button role="tab" aria-selected="${s.id === sub}" class="${s.id === sub ? 'on ac' : ''}" data-act="sub" data-v="${s.id}">${subName(s)}</button>`).join('')}</div>
-      <div class="chips" role="tablist">${G.map(([v, l]) => `<button class="chip ${String(grade) === String(v) ? 'on' : ''}" data-act="grade" data-v="${v}">${l}${v === 7 || v === 8 ? '<small class="beta">Beta</small>' : ''}</button>`).join('')}</div>
-      ${grade === 7 ? '<p class="sub" style="margin:4px 2px 10px">小学生（Beta）：小学3〜6年生の基礎の問題だよ。応用モードはまだないよ。</p>' : ''}
+      <div class="chips" role="tablist">${G.map(([v, l]) => `<button class="chip ${String(grade) === String(v) ? 'on' : ''}" data-act="grade" data-v="${v}">${l}${v === 8 ? '<small class="beta">Beta</small>' : ''}</button>`).join('')}</div>
+      ${grade === 7 ? '<p class="sub" style="margin:4px 2px 10px">小学3〜6年生の基礎の問題だよ。応用モードはまだないよ。</p>' : ''}
       ${grade === 8 ? '<p class="sub" style="margin:4px 2px 10px">高校（Beta）：高校の科目ごとの基本の問題だよ。学校で選ぶ科目だけやればOK。応用モードはまだないよ。</p>' : ''}
       ${sub === 'ja' && grade !== 9 && grade !== 7 && grade !== 8 && grade !== 'all' ? '<p class="sub" style="margin:4px 2px 10px">国語の単元は全学年共通だよ</p>' : ''}
       ${sub === 'so' && grade !== 9 && grade !== 7 && grade !== 8 && grade !== 'all' ? `<p class="sub" style="margin:4px 2px 10px">${['', '地理的分野（主に中1〜中2）', '歴史的分野（主に中1〜中3）', '公民的分野（主に中3）'][grade] || ''}</p>` : ''}
