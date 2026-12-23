@@ -1,4 +1,4 @@
-/* Study Go — アンダースタンド（高校・Beta）国語・数学
+/* Study Go — アンダースタンド（高校）国語・数学
    slide = [見出し, 本文, 例, ふわりんのひとこと] */
 (function (SG) {
   'use strict';

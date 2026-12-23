@@ -1,4 +1,4 @@
-/* Study Go — 面接テスト（Beta）のしくみ：質問の選び方・具体的に聞く質問・採点
+/* Study Go — 面接テストのしくみ：質問の選び方・具体的に聞く質問・採点
    答えは引数で受け取るだけで、どこにも保存しない（保存する処理は書かないこと） */
 (function (SG) {
   'use strict';
@@ -13,7 +13,11 @@
   const strip = s => norm(s).replace(FILL, '').replace(/[、。，．,.！？…・「」『』（）()ー〜～\-]/g, '');
   const YES = /^(はい|ええ|そうです|あります|できます|守れます)/;
   const NO = /^(いいえ|いえ|ありません|していません|特に|とくに|ないです|参加していません|行っていません|知りません)|(入って|参加して|行って|所属して|読んで|見て|決まって|決めて|考えて|持って|知って|やって)(い)?(ません|ないです|なかった)|(特に|とくに)(あり|な)|まだ(決|考え|わか|分か)|(いいえ|いえ)[、。]|(?:は|が|も|こと)(ありません|ないです)(?!か)/;
+  // 「まだ決めていません」「いません」「帰宅部でした」のように、「ない」とだけ答えた文
+  const NONE = /^(はい、)?(特に|とくに|あまり|ほとんど|何も|なにも|まだ|だれも|誰も|今は|今のところ)*(、)?((家|家で|勉強|スマホ|スマートフォン|委員会|係|友達|尊敬する人|本)(は|を|も)?)?(ほとんど|特に|何も|まだ|あまり)?(していません|していませんでした|してません|していないです|やっていません|やっていませんでした|いません|いないです|持っていません|持ってません|持っていないです|読みません|読まないです|緊張しません|緊張しないです|決めていません|決まっていません|覚えていません|言われたことがありません)$|(行けませんでした|行けなかったです|参加できませんでした|参加できなかったです)$|^(私は|僕は)?(帰宅部)(です|でした)$|^どちらも(苦手|得意ではない|得意ではありません)/;
   const DUNNO = /^(すみません|すいません|申し訳ありません|ごめんなさい)?(、|。)?(ちょっと|よく)?(わかりません|分かりません|わからないです|分からないです|思いつきません|思いうかびません|答えられません|知りません)(。)?$/;
+  const YESONLY = /^(はい|ええ)?(、)?(あります|ありました|います|いました|しています|していました|知っています|持っています|あると思います|そうです)?$/;
+  const DUNNO2 = /(わかりません|分かりません|わからないです|分からないです|思いつきません)$/;
   const POLITE = /(です|ます|でした|ました|ません|でしょう|でしょうか|ください|ございます|ございました|願います|ですか|ますか|ませんか)[ねよ]?$/;
   const POLITE_IN = /(です|ます|でした|ました|ません|ございます)/;
   const CASUAL = /マジ|まじで|ヤバ|やば[いくかす]|っていうか|てゆーか|じゃん|だよね?(?:$|。)|だし(?:$|。)|めんど|だるい|うざ|ウザ|ウケる|っす(?:$|。|ね)|だもん|かなー?(?:$|。)|みたいな(?:$|。)|超(?=[ぁ-んァ-ヶ一-龠])|めっちゃ/g;
@@ -32,7 +36,9 @@
     if (!c) return 'none';
     if (junk(a)) return 'junk';
     if (DUNNO.test(n.replace(FILL, ''))) return 'dunno';
-    if ((q.ty === 'yn' || q.no) && NO.test(n.replace(FILL, '')) && c.length <= 45 && !YES.test(n)) return 'no';
+    const nf = n.replace(FILL, ''), nt = nf.replace(/[。！…]+$/, '');
+    if ((q.ty === 'yn' || q.no) && c.length <= 45 && ((NO.test(nf) && !YES.test(n)) || NONE.test(nt))) return 'no';
+    if (c.length <= 22 && !/が、|ので|けど/.test(nt) && DUNNO2.test(nt)) return 'dunno';
     if (c.length <= 38) return 'short';
     if (c.length <= 60 && detail(c) < 2) return 'short';
     return 'long';
@@ -64,14 +70,27 @@
     s = s.replace(/[。！]+$/, '');
     if (/[。！？]/.test(s) || !/(です|でした|と思います|だと思います)$/.test(s)) return '';
     s = s.replace(/(だと思います|と思います|のほうです|でした|なところです|ところです|ことです|です)$/, m => (m === 'なところです' ? 'なところ' : m === 'ところです' ? 'ところ' : m === 'ことです' ? 'こと' : ''));
-    s = s.replace(/^(私の|僕の|ぼくの|自分の)?(趣味|特技|夢|長所|強み|将来の夢|目標|私|僕|理由|得意な教科|尊敬する人|部活動?|一言で表すと|一番[^はが、]{1,10}の)(は|が)?、?/, '');
-    s = s.replace(/^(私|僕|ぼく)(は|が)、?/, '').replace(/[、]/g, '');
-    if (s.length < 2 || s.length > 16) return '';
-    if (/(から|ので|けど|が|は|を|に|で|と|も|て|の|し|ある|ない|いい|よかった|そう|それ|これ|あれ|どれ|同じ)$/.test(s)) return '';
+    s = s.replace(/^[、]+/, '').replace(/^(一言で(?:表すと|言うと)|どちらかというと|どちらかと言うと|たぶん|やはり|やっぱり)、?/, '');
+    s = s.replace(/^(私の|僕の|ぼくの|自分の)?(趣味|特技|夢|長所|強み|将来の夢|目標|私|僕|理由|得意な教科|尊敬する人|部活動?|一番[^はが、]{1,10}の)(は|が)、?/, '');
+    s = s.replace(/^(私|僕|ぼく)(は|が)、?/, '').replace(/^[、]+|[、]+$/g, '');
+    const len = s.replace(/[、「」『』]/g, '').length;
+    if (len < 2 || len > 16) return '';
+    if (!/こと$/.test(s) && /(から|ので|けど|が|は|を|に|で|と|も|て|の|し|ある|ない|いい|よかった|そう|それ|これ|あれ|どれ|同じ)$/.test(s)) return '';
     if (!/[ァ-ヶ一-龠A-Za-z]/.test(s) && s.length < 3) return '';
     return s;
   }
-  const fillX = (t, x) => t.replace(/\[\[([^\]]*)\]\]/g, (m, y) => (x ? y.replace('{x}', x) : ''));
+  // 「〜ことのことですが」にならないようにする。もともと「 」がついている言葉には、もう一度つけない
+  const fillX = (t, x) => t.replace(/\[\[([^\]]*)\]\]/g, (m, y) => (!x || (/こと$/.test(x) && /とのこと/.test(y)) ? '' : /^「[^」]*」$/.test(x) ? y.replace('「{x}」', x) : y.replace('{x}', x.replace(/「/g, '『').replace(/」/g, '』'))));
+
+  /* 答えではなく、面接官へのお願いや確認のとき（この間は採点しない）
+     again=もう一度聞きたい / think=少し考えたい / ok=「漫画でもいいですか？」 */
+  function meta(q, a) {
+    const n = norm(a).replace(FILL, ''), c = strip(a); if (!c || c.length > 40 || q.last) return null;
+    if (/もう(一|1)(度|回).{0,14}(お願い|言って|おっしゃって|いい|よろし|聞|ください)|(聞き取れ|聞きとれ|聞こえ)(ません|なかった|ない)/.test(n)) return { t: 'again', say: 'はい、もう一度言いますね。' };
+    if (/(考え|時間|お時間|待って|待た).{0,12}(ください|よろしい|いいですか|お願い|もらえ|いただけ)/.test(n) && /少し|ちょっと|すこし|時間|待/.test(n)) return { t: 'think', say: 'はい、どうぞ。ゆっくり考えてください。' };
+    if (/(でも|ても)(いい|よい|よろしい|だいじょうぶ|大丈夫)(です|でしょう)か[？。]?$/.test(n)) return { t: 'ok', say: 'はい、かまいません。' };
+    return null;
+  }
 
   /* 次に具体的に聞くことを選ぶ。
      はみでの法則（はい！・短く・です）のように短く答えたとき、つづけて具体的に聞く（1つの質問につき2回まで）。
@@ -83,6 +102,10 @@
     const k = kind(q, last.a);
     if (k === 'none' || k === 'junk' || k === 'dunno') return null; // 答えられなかったときは、次の質問へ
     if (fuN === 0 && k === 'no') return q.no ? { ty: 'open', q: q.no, no: true } : null;
+    // 「はい、あります。」だけのときは、まず中身を聞く
+    if (fuN === 0 && q.yes && YESONLY.test(strip(last.a))) return { ty: 'what', q: q.yes, part: true };
+    // 「長所と短所は？」のように2つ聞いたのに、片方しか答えていないときは、もう片方を聞く
+    if (fuN === 0 && q.parts) { const n0 = norm(last.a); const p = q.parts.find(z => !z.re.test(n0) && (!z.when || z.when.test(n0))); if (p) return { ty: p.ty || 'what', q: fillX(p.q, turnFit(q, last, 0) >= 0.5 ? echo(last.a) : ''), part: true }; }
     if (k === 'long') return null;
     const all = strip(turns.map(t => t.a).join(''));
     if (fuN >= 1 && (strip(last.a).length > 30 || detail(all) >= 3)) return null; // 具体的に答えられたら次へ
@@ -143,7 +166,7 @@
     return next(Object.assign({}, st, { g: g + 1 }), ms);
   }
 
-  // ================= 採点（文の形と言葉を見る目安・Beta） =================
+  // ================= 採点（文の形と言葉を見る目安） =================
   const clamp = v => Math.max(0, Math.min(1, v));
   function turnTalk(q, t, i) {
     const k = kind(q, t.a); const bad = [];
@@ -176,11 +199,12 @@
   function turnFit(q, t, i, prev) {
     const k = kind(q, t.a);
     if (k === 'none' || k === 'junk') return 0;
+    if (t.rep) return 0.15; // ほかの質問と同じ答えのくり返し
     const n = norm(t.a), c = strip(t.a);
-    if (q.none && (NO.test(n) || YES.test(n))) return 1;
+    if (q.none && (NO.test(n) || YES.test(n) || /か[？。]*$/.test(n))) return 1; // 最後の「質問はありますか？」には、質問で答えてもよい
     if (k === 'dunno') return 0.25;
     if (i === 0) {
-      if (k === 'no') return 1; // 「いいえ」と正直に答えるのも、質問に合った答え
+      if (k === 'no') return q.nf || 1; // 「いいえ」と正直に答えるのも、質問に合った答え（「自己PRは？」に「ありません」などは低め：nf）
       const h = hit(q, n);
       if (q.need === 'num') return TY.num.test(n) && (h >= 0.3 || c.length <= 24) ? 1 : h > 0 ? 0.5 : 0.25;
       // 短い答えは、質問に合う言葉が1つでもあればよい。長い答えは、その質問らしい言葉がどれだけあるかを見る
@@ -194,11 +218,12 @@
     // 前の答えと同じ言葉が出てくるか（話がつながっているか）
     const words = (norm(prev).match(/[ァ-ヶー]{3,}|[一-龠々]{2,}/g) || []); const link = words.some(w => n.includes(w));
     if (ty.test(n) && (kw || link)) return 1;
+    if (t.part && !kw) return ty.test(n) ? 0.5 : 0.3; // 「では、苦手な教科は？」のように、中身を聞いた質問
     if (kw || link) return 0.85;
-    return ty.test(n) ? (detail(c) >= 2 ? 0.8 : 0.6) : 0.35;
+    return ty.test(n) ? (detail(c) >= 2 ? 0.75 : 0.6) : 0.35;
   }
   function specific(q, turns) {
-    const live = turns.filter(t => !['none', 'junk', 'dunno'].includes(kind(q, t.a)));
+    const live = turns.filter(t => !t.rep && !['none', 'junk', 'dunno'].includes(kind(q, t.a)));
     if (!live.length) return { v: 0, miss: ['none'] };
     const raw = norm(live.map(t => t.a + '。').join('')); const c = strip(raw); const miss = [];
     if (q.none && NO.test(raw) && c.length < 20) return { v: 0.5, miss: ['add'] };
@@ -227,17 +252,20 @@
     const r = T.length === 1 ? fit[0] : fit[0] * 0.55 + (fit.slice(1).reduce((a, b) => a + b, 0) / (T.length - 1)) * (fit[0] < 0.5 ? 0.22 : 0.45);
     const sp = specific(q, T);
     // 質問と関係のない答えは、くわしくても具体的に答えたことにはしない
-    const s = sp.v * (r < 0.5 ? 0.5 : 1);
-    return { t: clamp(t), s: clamp(s), r: clamp(r), bad: [...new Set(tk.flatMap(x => x.bad))], miss: sp.miss, fit };
+    const s = sp.v * (r < 0.5 ? 0.5 : clamp(0.3 + 0.9 * r));
+    return { t: clamp(t), s: clamp(s), r: clamp(r), bad: [...new Set(tk.flatMap(x => x.bad).concat(T.some(x => x.rep) ? ['rep'] : []))], miss: sp.miss, fit };
   }
   // 全体の点（話せているか15・具体的か20・合っているか15 ＝ 50点）
   function total(sets) {
-    const L = sets.map(s => grade(s)); const n = L.length;
+    // 前と同じ答えをそのまま使ったところに印をつける（短い答えは、たまたま同じこともあるので見ない）
+    const seen = []; const same = c => c.length >= 14 && seen.some(z => z === c || (Math.min(z.length, c.length) / Math.max(z.length, c.length) > 0.8 && (z.includes(c) || c.includes(z))));
+    const L = sets.map(s => grade({ id: s.id, turns: s.turns.map(t => { const c = strip(t.a), rep = same(c); if (c) seen.push(c); return rep ? Object.assign({}, t, { rep: true }) : t; }) })); const n = L.length;
     const avg = k => (n ? L.reduce((a, x) => a + x[k], 0) / n : 0);
     const pt = { t: Math.round(avg('t') * MAX.t), s: Math.round(avg('s') * MAX.s), r: Math.round(avg('r') * MAX.r) };
     return { pt, sum: pt.t + pt.s + pt.r, max: MAX.t + MAX.s + MAX.r, L, n };
   }
   const BADTXT = {
+    rep: '同じ答えを、ちがう質問にも使っていました。聞かれたことに合わせて、答えを変えましょう。',
     none: '答えられなかった質問がありました。わからないときも「すみません、わかりません」と声に出して伝えましょう。',
     half: '文の途中で終わっている答えがありました。「〜です」「〜ます」まで言い切りましょう。',
     one: '「はい」だけで終わる答えがありました。自分の考えや理由も、言葉にして伝えましょう。',
@@ -262,5 +290,5 @@
     return Object.keys(cnt).filter(k => cnt[k] >= lim).sort((a, b) => cnt[b] - cnt[a]).slice(0, 4).map(txt);
   }
 
-  SG.men = { TOTAL_MIN, MAX, NAME, ENDS, norm, strip, kind, echo, follow, plan, next, grade, total, advice, byId, MISSTXT, BADTXT };
+  SG.men = { TOTAL_MIN, MAX, NAME, ENDS, norm, strip, kind, echo, meta, follow, plan, next, grade, total, advice, byId, MISSTXT, BADTXT };
 })(SG);

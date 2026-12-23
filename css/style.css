@@ -103,7 +103,6 @@ main.no-nav.has-pill { padding-bottom: 84px; }
 .chips::-webkit-scrollbar { display: none; }
 .chip { flex: none; min-height: 36px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg2); color: var(--tx2); font-weight: 700; font-size: 13px; }
 .chip.on { background: var(--ac-soft); border-color: var(--ac); color: var(--ac2); }
-.chip .beta, .beta { display: inline-block; margin-left: 5px; padding: 1px 6px; border-radius: 999px; background: var(--ac); color: #fff; font-size: 10px; font-weight: 800; line-height: 1.5; vertical-align: 1px; letter-spacing: .02em; }
 :root[data-sgt="light"] .chip.on, :root[data-sgt="pink"] .chip.on { color: var(--ac); }
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--bg3); border: 1px solid var(--line); border-radius: 14px; padding: 4px; gap: 4px; }
 .seg button { border: 0; background: none; border-radius: 10px; min-height: 42px; font-weight: 800; color: var(--tx2); display: flex; align-items: center; justify-content: center; gap: 6px; }
@@ -396,7 +395,7 @@ textarea.input { min-height: 120px; font-size: 12px; font-family: ui-monospace, 
 .fig-table { overflow-x: auto; }
 .fig-table table { border-collapse: collapse; margin: 0 auto; font-size: 14px; font-variant-numeric: tabular-nums; }
 .fig-table th, .fig-table td { border: 1px solid var(--line); padding: 6px 12px; text-align: center; }
-.fig-table th { background: var(--bg3); color: var(--tx2); font-weight: 700; }
+.fig-table th { min-width: 2.6em; background: var(--bg3); color: var(--tx2); font-weight: 700; }
 
 @media (min-width: 541px) { #app { border-left: 1px solid var(--line); border-right: 1px solid var(--line); } }
 
@@ -1688,8 +1687,7 @@ button.log-row .tag { vertical-align: 1px; }
 .off-banner .ic { width: 18px; height: 18px; flex: none; }
 @media (prefers-reduced-motion: reduce) { .cp-glow.on, .cp-duo.run .cp-heart, .cp-heart.beat, .cps-phone { animation: none; } .nc-bar i { transition: none; } }
 
-/* ---------- 面接テスト（v1.4.0・Beta） ---------- */
-.sec-title .beta, .topbar .beta { margin-left: 2px; }
+/* ---------- 面接テスト（v1.4.0） ---------- */
 .mi-card { border: 1.5px solid var(--c-so); background: linear-gradient(160deg, color-mix(in srgb, var(--c-so) 14%, var(--bg2)), var(--bg2) 58%); }
 .mi-ct { display: flex; gap: 12px; align-items: center; }
 .mi-ct .xc-t { font-size: 16px; margin: 0 0 6px; line-height: 1.4; }

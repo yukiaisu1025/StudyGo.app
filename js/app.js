@@ -1369,10 +1369,10 @@
   // ================= tutorial =================
   let tut = null;
   const GENDERS = [['boy', '男子'], ['girl', '女子'], ['none', '答えない']];
-  // 学年（7 = 小学生、8 = 高校生・Beta）
-  const GRADES = [[7, '小学生（3〜6年）'], [1, '中学1年生'], [2, '中学2年生'], [3, '中学3年生'], [8, '高校生（Beta）']];
+  // 学年（7 = 小学生、8 = 高校生）
+  const GRADES = [[7, '小学生（3〜6年）'], [1, '中学1年生'], [2, '中学2年生'], [3, '中学3年生'], [8, '高校生']];
   const uSubName = u => (u.elem && u.sub === 'ma' ? '算数' : SG.SUBJ[u.sub].name);
-  const gradeName = g => (+g === 7 ? '小学生' : +g === 8 ? '高校生（Beta）' : g ? `中学${g}年生` : '—');
+  const gradeName = g => (+g === 7 ? '小学生' : +g === 8 ? '高校生' : g ? `中学${g}年生` : '—');
   const JUKU = [['juku', '塾に通っている'], ['tutor', '家庭教師がいる'], ['both', '塾も家庭教師も'], ['none', 'どちらもない']];
   // ショート式の説明カード（短い言葉だけ・自動で次へ）
   const FEATS = [
@@ -1741,16 +1741,16 @@
     const G = [[7, '小学生']].concat(sub === 'so' ? [[1, '地理'], [2, '歴史'], [3, '公民'], [9, '特別（入試）']]
       : [[1, '中1'], [2, '中2'], [3, '中3'], [9, sub === 'en' || sub === 'sc' ? '特別（入試）' : '入試']]).concat([[8, '高校'], ['all', 'すべて']]);
     const units = SG.UNITS.filter(u => u.sub === sub && (grade === 'all' || u.grade === grade || (u.grade === 0 && grade !== 9 && grade !== 7 && grade !== 8)));
-    // 高校（Beta）は科目ごとに見出しをつける
+    // 高校は科目ごとに見出しをつける
     let lastField = null;
     const cardsHtml = units.map(u => { let h = ''; if (grade === 8 && u.field !== lastField) { lastField = u.field; h = `<h3 class="unit-grp">${esc(u.field)}</h3>`; } return h + unitCard(u); }).join('');
     const subName = s => (s.id === 'ma' && grade === 7 ? '算数' : s.name);
     const body = `
       ${online() ? '' : `<p class="off-banner">${ICON.wifiOff}<span>オフラインのため、アンダースタンドとスタディーズは使えないよ</span></p>`}
       <div class="seg subj-tabs" role="tablist">${SG.SUBJECTS.map(s => `<button role="tab" aria-selected="${s.id === sub}" class="${s.id === sub ? 'on ac' : ''}" data-act="sub" data-v="${s.id}">${subName(s)}</button>`).join('')}</div>
-      <div class="chips" role="tablist">${G.map(([v, l]) => `<button class="chip ${String(grade) === String(v) ? 'on' : ''}" data-act="grade" data-v="${v}">${l}${v === 8 ? '<small class="beta">Beta</small>' : ''}</button>`).join('')}</div>
+      <div class="chips" role="tablist">${G.map(([v, l]) => `<button class="chip ${String(grade) === String(v) ? 'on' : ''}" data-act="grade" data-v="${v}">${l}</button>`).join('')}</div>
       ${grade === 7 ? '<p class="sub" style="margin:4px 2px 10px">小学3〜6年生の基礎の問題だよ。応用モードはまだないよ。</p>' : ''}
-      ${grade === 8 ? '<p class="sub" style="margin:4px 2px 10px">高校（Beta）：高校の科目ごとの基本の問題だよ。学校で選ぶ科目だけやればOK。応用モードはまだないよ。</p>' : ''}
+      ${grade === 8 ? '<p class="sub" style="margin:4px 2px 10px">高校の科目ごとの、基本から入試の入り口までの問題だよ。学校で選ぶ科目だけやればOK。応用モードはまだないよ。</p>' : ''}
       ${sub === 'ja' && grade !== 9 && grade !== 7 && grade !== 8 && grade !== 'all' ? '<p class="sub" style="margin:4px 2px 10px">国語の単元は全学年共通だよ</p>' : ''}
       ${sub === 'so' && grade !== 9 && grade !== 7 && grade !== 8 && grade !== 'all' ? `<p class="sub" style="margin:4px 2px 10px">${['', '地理的分野（主に中1〜中2）', '歴史的分野（主に中1〜中3）', '公民的分野（主に中3）'][grade] || ''}</p>` : ''}
       ${units.length ? cardsHtml : '<div class="empty">この学年の単元はないよ</div>'}`;
@@ -1788,7 +1788,7 @@
   }
   // 応用モード（スタディーズで B ランク以上をとると解放）
   function advRow(u) {
-    if (u.elem || u.hs || oralU(u)) return ''; // 小学生・高校（Beta）とスピーキング・リスニングは基礎のみ
+    if (u.elem || u.hs || oralU(u)) return ''; // 小学生・高校とスピーキング・リスニングは基礎のみ
     const aid = SG.advId(u.id);
     if (!S.lv.adv[u.id]) return `<button class="adv-btn lock" data-act="advLock" data-u="${u.id}">${ICON.lock}<span class="grow"><b>応用モード</b><small>スタディーズで B ランク以上をとると解放</small></span></button>`;
     const ss = sessionsOf(s => s.u === aid); const best = ss.length ? Math.max(...ss.map(s => s.sc || 0)) : null; const wa = wrongOf(aid).length;
@@ -4209,7 +4209,7 @@
     };
   }
 
-  // ================= 面接テスト（入試タブ・Beta） =================
+  // ================= 面接テスト（入試タブ） =================
   // 面接官の質問に、マイク（日本語の音声入力）かキーボードで答える20分の練習。質問と採点は js/data/mensetsu.js・js/mensetsu.js
   // ★ 答え・点数はどこにも記録しない：mi（メモリの中だけ）に置き、S に入れたり save() したりしないこと。画面を閉じると消える
   let mi = null;
@@ -4225,7 +4225,7 @@
 
   // ---------- 入試タブのカード ----------
   function miCard() {
-    return `<div class="sec-title" id="xmi">${ICON.mic}面接テスト<span class="beta">Beta</span></div>
+    return `<div class="sec-title" id="xmi">${ICON.mic}面接テスト</div>
       <section class="card tight xt-list"><button class="xt-row" data-act="mi"><span class="mi-cf">${miFace()}</span><span class="grow"><b>面接の練習</b><small>${SG.men.TOTAL_MIN}分・50点満点・何回でも</small></span>${ICON.chev}</button></section>`;
   }
   // 面接官（メガネとネクタイのふわりん）
@@ -4253,7 +4253,7 @@
           <li><b>${SG.men.NAME.s}</b><span>理由・出来事・数字などが入っているか</span><em>20点</em></li>
           <li><b>${SG.men.NAME.r}</b><span>聞かれたことに答えているか</span><em>15点</em></li>
         </ul>
-        <p class="sub">面接官がさらにくわしく聞いたときは、その答えも合わせて採点します。</p>
+        <p class="sub">面接官がさらにくわしく聞いたときは、その答えも合わせて採点します。聞き取れなかったときは「もう一度お願いします」、考えたいときは「少し考えてもよろしいですか」と言っても大丈夫。点は下がりません。</p>
       </section>
       <section class="card mi-care">
         <h2>${ICON.lock}この面接の決まり</h2>
@@ -4261,14 +4261,14 @@
           <li><b>答えも点数も、記録しません。</b>結果の画面を閉じると、すべて消えます。</li>
           <li>名前・住所・電話番号などは、話さないでください。</li>
           ${mic ? '<li>マイクを使うと、声を文字にするために、ブラウザやスマホの音声認識サービス（Google・Apple など）に声が送られることがあります。気になるときは、キーボードで答えてください。</li>' : ''}
-          <li>Beta版です。採点は、言葉や文の形から計算した目安で、本当の面接の合否とは関係ありません。先生や家の人との練習も大切にしてください。</li>
+          <li>採点は、言葉や文の形から計算した目安で、本当の面接の合否とは関係ありません。先生や家の人との練習も大切にしてください。</li>
         </ul>
       </section>
       ${can ? `<button class="xcheck ${miPref.voice ? 'on' : ''}" data-act="voice" aria-pressed="${miPref.voice}"><i>${ICON.check}</i><span>質問を声で読み上げる</span></button>` : `<div class="spk-note">${ICON.alert}<span>この端末では日本語の読み上げが使えないので、質問は文字で出ます</span></div>`}
       ${mic ? '' : `<div class="spk-note">${ICON.alert}<span>${miNoMicTxt()}</span></div>`}
       <button class="btn primary block xstart" data-act="start">${ICON.play}面接を始める</button>`;
     return {
-      html: layout({ title: '面接テスト <span class="beta">Beta</span>', back: true, body }), docTitle: '面接テスト',
+      html: layout({ title: '面接テスト', back: true, body }), docTitle: '面接テスト',
       h: { voice() { miPref.voice = !miPref.voice; beep('tap'); render(); }, start() { miStart(); } }
     };
   }
@@ -4318,23 +4318,26 @@
     if (!mi || !mi.sets.length) return;
     const ta = app.querySelector('#miAns'); if (ta) mi.text = ta.value;
     const m = mi.mic; const set = mi.sets[mi.sets.length - 1]; const q = SG.men.byId(set.id);
+    // 「もう一度お願いします」「少し考えてもよろしいですか」などは、答えとして数えない
+    const mt = SG.men.meta(q, mi.text);
+    if (mt && (mi.ask.meta || 0) < 3) { mi.ask.meta = (mi.ask.meta || 0) + 1; beep('tap'); miSpeak([mt.say], mt.t === 'again' ? mi.ask.q : ''); return; }
     const t = { ask: mi.ask.q, ty: mi.ask.ty, a: String(mi.text || '').trim().slice(0, 1200), by: m.used ? 'mic' : 'key', sec: m.first ? (m.last - m.first) / 1000 : 0, wait: m.first && mi.at ? Math.max(0, (m.first - mi.at) / 1000) : 0 };
-    if (mi.ask.fi !== undefined) t.fi = mi.ask.fi; if (mi.ask.no) t.no = true;
+    if (mi.ask.fi !== undefined) t.fi = mi.ask.fi; if (mi.ask.no) t.no = true; if (mi.ask.part) t.part = true;
     set.turns.push(t); mi.text = ''; beep('tap');
     const k = SG.men.kind(q, t.a); const none = ['none', 'junk', 'dunno'].includes(k);
     // 短い答え → 具体的に聞く
     const f = set.turns.length > 1 && miClock() >= SG.men.TOTAL_MIN * 60000 ? null : SG.men.follow(q, set.turns); // 20分をこえていたら、聞き返すのは1回まで
-    if (f) { mi.ask = { q: f.q, ty: f.ty, fi: f.fi, no: f.no, main: false }; miSpeak([f.no ? 'わかりました。' : miPick(['なるほど。', 'ありがとうございます。', 'そうなのですね。'])], f.q); return; }
+    if (f) { mi.ask = { q: f.q, ty: f.ty, fi: f.fi, no: f.no, part: f.part, main: false }; miSpeak([f.no ? 'わかりました。' : miPick(['なるほど。', 'ありがとうございます。', 'そうなのですね。'])], f.q); return; }
     const n = SG.men.next(mi, miClock());
-    if (n.t === 'end') { miEnd(n.over); return; }
+    if (n.t === 'end') { miEnd(n.over, q.last && /か[？?。]*$/.test(t.a) ? 'ご質問ありがとうございます。くわしいことは、学校のホームページや説明会でも確認してください。' : ''); return; }
     const pre = [none ? 'わかりました。では、次の質問です。' : miPick(['ありがとうございます。', 'よくわかりました。', 'はい、ありがとうございます。'])];
     if (n.g !== mi.g) pre.push(miGen(n.g).say);
     miAskNew(n, pre);
   }
-  function miEnd(over) {
+  function miEnd(over, extra) {
     mi.over = over; mi.phase = 'end'; mi.ask = null;
     mi.acc = miClock(); mi.run = 0;
-    miSpeak([over ? '時間になりましたので、' + 'これで面接を終わります。ありがとうございました。' : 'これで面接を終わります。ありがとうございました。'], '', miResult);
+    miSpeak((extra ? [extra] : []).concat([over ? '時間になりましたので、' + 'これで面接を終わります。ありがとうございました。' : 'これで面接を終わります。ありがとうございました。']), '', miResult);
     mi.phase = 'end'; render();
   }
   function miResult() {
@@ -4491,7 +4494,7 @@
       <section class="card"><h2>${ICON.chart}ジャンル別</h2><div class="mi-bars g">${gens.map(x => `<div><span>${esc(x.g.short)}</span><div class="bar"><i style="width:${x.v === null ? 0 : x.v * 2}%"></i></div><b>${x.v === null ? '<small>なし</small>' : `${x.v}<small>/50</small>`}</b></div>`).join('')}</div></section>
       <div class="sec-title">答えのふり返り<button class="btn sm ghost mi-all" data-act="miAll">${mi.sets.every((_, i) => mi.open[i]) ? 'すべて閉じる' : 'すべて開く'}</button></div>
       ${mi.sets.map(card).join('')}
-      <p class="sub mi-foot">Beta版：採点は、言葉や文の形から計算した目安です。声の大きさ・表情・姿勢は、先生や家の人に見てもらいましょう。</p>
+      <p class="sub mi-foot">採点は、言葉や文の形から計算した目安です。声の大きさ・表情・姿勢は、先生や家の人に見てもらいましょう。</p>
       <button class="btn primary block" data-act="miRetry">${ICON.refresh}もう一度受ける</button>
       <button class="btn ghost block" data-act="miDone" style="margin-top:8px">結果を消して、入試タブへ</button>`;
     return {

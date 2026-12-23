@@ -1,7 +1,7 @@
 /* Study Go — unit catalog and question bank builder */
 (function (SG) {
   'use strict';
-  // grade: 0 = 全学年共通（中学）, 1..3, 7 = 小学生（小3〜小6の基礎）, 8 = 高校（Beta）, 9 = 入試
+  // grade: 0 = 全学年共通（中学）, 1..3, 7 = 小学生（小3〜小6の基礎）, 8 = 高校, 9 = 入試
   const SUBJECTS = [
     { id: 'ja', name: '国語', short: '国', color: 'var(--c-ja)' },
     { id: 'ma', name: '数学', short: '数', color: 'var(--c-ma)' },
@@ -125,7 +125,7 @@
     U('e-so-hist', 'so', 7, '日本の歴史（人物とできごと）', 77, { elem: true, short: '日本の歴史' }),
     U('e-so-civ', 'so', 7, '政治のしくみと世界の国々', 40, { elem: true, short: '政治と世界' }),
 
-    // 高校（Beta）：field は科目名。問題数は js/data/hs-*.js で決まる（n は読み込み時に上書き）
+    // 高校：field は科目名。問題数は js/data/hs-*.js で決まる（n は読み込み時に上書き）
     ...[
       ['h-ja-hyoron', 'ja', '現代の国語', '評論・論説文の読解（評論用語・論理の展開）', '評論・論説文'],
       ['h-ja-kanji', 'ja', '現代の国語', '漢字・語彙（高校レベル）', '漢字・語彙'],
@@ -226,7 +226,7 @@
   const ADV_N = 60;
   const advId = id => id + '@adv';
   UNITS.forEach(u => {
-    if (u.elem || u.hs || u.speak || u.listen) return; // 小学生・高校（Beta）とスピーキング・リスニングは基礎のみ
+    if (u.elem || u.hs || u.speak || u.listen) return; // 小学生・高校とスピーキング・リスニングは基礎のみ
     const a = Object.assign({}, u, { id: advId(u.id), base: u.id, adv: true, n: ADV_N, und: false, essay: false, name: u.name + '（応用）' });
     UNIT[a.id] = a; UNIT_NAMES[a.id] = (u.short || u.name) + '（応用）';
   });
