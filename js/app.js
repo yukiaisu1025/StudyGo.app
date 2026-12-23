@@ -65,13 +65,14 @@
     settings: { theme: 'blue', sound: true },
     ui: { sub: 'ma', grade: null, weakSub: 'all' },
     study: { wrong: {}, seen: {}, sessions: [], tagStats: {} },
-    timer: { log: {}, active: null, target: 60, loc: 'home', sessions: [], night: false, cp: false },
+    timer: { log: {}, active: null, target: 60, loc: 'home', sessions: [], night: false, cp: false, mode: 'sw', cdMin: 25 },
     couple: { intro: false, p: null },
     schedule: { slots: [] },
     lv: { exp: 0, days: 0, last: '', plays: {}, adv: {} },
     prof: { icon: 'f:normal', img: '', ring: 'none', deco: 'none', phrase: 'よろしくね！', emb: [], cover: 'none', cvImg: '' },
     exam: { cur: null, res: [], goal: null, introDone: false, schools: [null, null, null], go: {}, custom: [] },
-    story: { y: 0, seen: [], voice: false }, miku: { d: '', r: null }
+    story: { y: 0, seen: [], voice: false }, miku: { d: '', r: null },
+    sleep: SG.sleep.def(), valley: SG.valley.def()
   });
   function fill(t, d) { Object.keys(d).forEach(k => { if (t[k] === undefined || t[k] === null && d[k] !== null) t[k] = d[k]; else if (d[k] && typeof d[k] === 'object' && !Array.isArray(d[k]) && typeof t[k] === 'object') fill(t[k], d[k]); }); return t; }
   let S = DEF();
@@ -283,7 +284,7 @@
   }
   function leaveAccount() {
     if (!me) return;
-    ncHide();
+    ncHide(); SG.sleep.close(true);
     if (T.a && T.a.running) T.pause(false);
     save(); SG.store.flush();
     // クラウドへの未保存分は、いまのデータのまま送る
@@ -322,7 +323,7 @@
     SG.store.removeAccount(GUEST.id);
     if (gd && typeof gd.delete === 'function') gd.delete().catch(() => {});
     if (ACC.keep === GUEST.id) ACC.keep = null;
-    enterAccount(acc, keep);
+    enterAccount(acc, keep); SG.sleep.move(GUEST.id, acc.id);
     S = fill(data, DEF()); S.exam.cur = null; migrateLv();
     save(); SG.store.flush();
   }
@@ -1025,6 +1026,7 @@
         const o = { day: night ? nightDay() : today(), loc, acc: 0, start: Date.now(), began: Date.now(), running: true, auto: false, tick: Date.now() };
         if (night) { o.night = 1; o.nc = NC_EVERY; }
         if (cp) { o.cp = 1; o.pn = S.couple.p.name; }
+        if (S.timer.mode === 'cd') { o.cd = cdMin() * 60000; o.cdm = cdMin(); } // タイマー（カウントダウン）
         S.timer.active = o;
       }
       save(); glowSync();
@@ -1110,10 +1112,27 @@
   setInterval(() => {
     if (me && T.a && T.a.night) nightTick();
     const a = T.a; if (!a || !a.running) return;
+    if (a.cd && !a.cdDone && T.elapsed() >= a.cd && !a.ask) cdFinish();
     a.tick = Date.now();
     if (Date.now() - lastSave > 5000) { lastSave = Date.now(); save(); }
     updateTimerDom();
   }, 1000);
+
+  // ---------- タイマー（カウントダウン） ----------
+  const CD_LIST = [15, 25, 45, 60];
+  const cdMin = () => Math.max(5, Math.min(180, +S.timer.cdMin || 25));
+  // 時間になったら知らせる。記録は止めないで、続けるか終わるかをえらんでもらう
+  function cdFinish() {
+    const a = T.a; if (!a || !a.cd) return;
+    a.cdDone = 1; save(); SG.sleep.close(); SG.valley.back(); beep('done'); vibrate([200, 100, 200, 100, 300]); setTimeout(() => beep('done'), 900);
+    const m = a.cdm || Math.round(a.cd / 60000);
+    modal({ title: `${m}分たったよ！`, dismiss: false,
+      body: fuwa(`${m}分、よくがんばったね…。このまま続けると、ここからはストップウォッチになるよ…`, 'sparkle'),
+      buttons: [{ label: 'ここで終わる', cls: 'primary', act: () => { setTimeout(stopNow, 120); } },
+        { label: `もう${m}分`, act: () => { const b = T.a; if (!b) return; b.cd = T.elapsed() + m * 60000; delete b.cdDone; save(); toast(`もう${m}分、タイマーをセットしたよ`); render(); } },
+        { label: 'このまま続ける', act: () => { render(); } }] });
+    if (cur.name === 'timer') render();
+  }
 
   // ---------- 徹夜モードの「起きてる？」確認 ----------
   let ncClose = null;
@@ -1140,6 +1159,7 @@
   function ncShow() {
     const a = T.a; if (!a || !a.ask || ncClose) return;
     const left = Math.max(0, NC_WAIT - (Date.now() - a.ask));
+    SG.sleep.close(true); SG.valley.back();
     ncClose = modal({
       title: '起きてる？', dismiss: false,
       body: `<div class="nc-box">${fuwa(`徹夜モードの確認だよ…${SG.fmtDur(a.askEl)}がんばったね…起きていたら、下のボタンをおしてね…`, 'sleepy', 'sm')}
@@ -1165,6 +1185,7 @@
   function updateTimerDom() {
     const el = T.elapsed();
     document.querySelectorAll('[data-t="el"]').forEach(n => { n.textContent = SG.fmtClock(el); });
+    const cdl = document.querySelector('[data-t="cd"]'); if (cdl) cdl.textContent = SG.fmtClock(cdLeft());
     document.querySelectorAll('[data-t="today"]').forEach(n => { n.textContent = SG.fmtDur(T.dayTotal(today())); });
     const ring = document.querySelector('[data-t="ring"]');
     if (ring) { const p = ringPct(); ring.style.strokeDashoffset = String(RING_C * (1 - p)); ring.classList.toggle('done', isTargetDone()); }
@@ -1177,6 +1198,14 @@
   function migrateLv() {
     (S.study.sessions || []).forEach(s => { if (!s.rv && !s.es && !s.adv && SG.UNIT[s.u] && !SG.UNIT[s.u].adv && !SG.UNIT[s.u].elem && !SG.UNIT[s.u].hs && !oralU(SG.UNIT[s.u]) && ADV_OK.includes(s.rank)) S.lv.adv[s.u] = 1; });
     if (!Array.isArray(S.prof.emb)) S.prof.emb = [];
+    migrateSch();
+  }
+  // v1.5.0 で奈良県の高校の偏差値を見直した。第1志望の前の偏差値がそのまま「目標の偏差値」になっている人は、新しい値にする
+  function migrateSch() {
+    if (S.exam.nv) return; S.exam.nv = 1;
+    const id = Array.isArray(S.exam.schools) ? S.exam.schools[0] : null; if (!id) return;
+    const p = (SG.SCHOOL_PREFS || []).find(x => x.oldDev && x.oldDev[id] !== undefined); if (!p || S.exam.goal !== p.oldDev[id]) return;
+    const s = p.list.concat(p.gone || []).find(x => x.id === id); if (s) S.exam.goal = s.v[1];
   }
   // ログインボーナス（ログインした日数で経験値がもらえる）
   function checkLogin() {
@@ -1220,7 +1249,7 @@
   const TABS = ['home', 'study', 'exam', 'timer', 'schedule', 'weak'];
   // 新しい版のアプリが届いていたら、安全な画面に移るときに読みこみ直す
   let updPending = false;
-  const UPD_BUSY = ['quiz', 'examRun', 'examWarn', 'examIntro', 'goWarn', 'goNext', 'mensetsuRun', 'mensetsuRes', 'login', 'signup', 'tutorial', 'story', 'mikuji'];
+  const UPD_BUSY = ['quiz', 'examRun', 'examWarn', 'examIntro', 'goWarn', 'goNext', 'mensetsuRun', 'mensetsuRes', 'login', 'signup', 'tutorial', 'story', 'mikuji', 'valleyRun'];
   function updReload(next) {
     if (!updPending || examOn() || (quiz && !quiz.done) || document.querySelector('.modal-bg:not(.closing)')) return false;
     if (UPD_BUSY.includes(cur.name) || UPD_BUSY.includes(next || cur.name)) return false;
@@ -1241,10 +1270,12 @@
   }
   // スマホの「戻る」ボタン（Android アプリ）。処理したら true。false のときはアプリを裏へ回す
   function nativeBack() {
+    if (SG.sleep.close()) return true; // スリープモードからもどる
     if (qLoad) { qLoadEnd(); return true; } // 準備中のクルクルをやめる
     const bgs = document.querySelectorAll('.modal-bg:not(.closing)');
     if (bgs.length) { bgs[bgs.length - 1].click(); return true; } // まどを閉じる（閉じられないまどはそのまま）
     if (examOn() && cur.name === 'examRun') { toast('テスト中はもどれないよ'); return true; }
+    if (cur.name === 'valleyRun' && SG.valley.back()) return true; // 試合中はポーズにする
     if (cur.name === 'tutorial') { if (tut && tut.step > 0) { tut.step--; render(); return true; } return false; }
     const q = cur.name === 'quiz' && app.querySelector('[data-act="quit"]'); if (q) { q.click(); return true; }
     const mq = (cur.name === 'mensetsuRun' && app.querySelector('[data-act="miQuit"]')) || (cur.name === 'mensetsuRes' && app.querySelector('[data-act="miDone"]')); if (mq) { mq.click(); return true; }
@@ -1256,7 +1287,7 @@
   function back() { const prev = hist.pop(); if (!prev) { go('home'); return; } if (cur.name === 'quiz' && quiz && !quiz.done) { hist.push(prev); confirmQuit(() => { quiz = null; hist.pop(); cur = prev; navHint = 'pop'; render(); }); return; } cur = prev; navHint = 'pop'; render(); window.scrollTo(0, 0); }
 
   const NAV = [['home', 'ホーム', 'home'], ['study', '勉強', 'book'], ['timer', 'タイマー', 'timer'], ['schedule', 'スケジュール', 'cal'], ['weak', '苦手', 'chart']];
-  const tabOf = n => ({ couple: 'timer', coupleIntro: 'timer', understand: 'study', quiz: 'study', result: 'study', weakUnit: 'weak', profile: 'home', story: 'home', mikuji: 'home', examIntro: 'exam', examSchool: 'exam', examWarn: 'exam', examRun: 'exam', examResult: 'exam', goWarn: 'exam', goNext: 'exam', goResult: 'exam', mensetsu: 'exam', mensetsuRun: 'exam', mensetsuRes: 'exam' }[n] || n);
+  const tabOf = n => ({ valley: 'study', valleyRun: 'study', couple: 'timer', coupleIntro: 'timer', understand: 'study', quiz: 'study', result: 'study', weakUnit: 'weak', profile: 'home', story: 'home', mikuji: 'home', examIntro: 'exam', examSchool: 'exam', examWarn: 'exam', examRun: 'exam', examResult: 'exam', goWarn: 'exam', goNext: 'exam', goResult: 'exam', mensetsu: 'exam', mensetsuRun: 'exam', mensetsuRes: 'exam' }[n] || n);
   // 「入試」タブは中学3年生だけに出す
   const navList = () => (isG3() ? NAV.slice(0, 2).concat([['exam', '入試', 'exam']], NAV.slice(2)) : NAV);
   function navHtml() {
@@ -1282,6 +1313,7 @@
     else if (examOn() && cur.name !== 'examRun') cur = { name: 'examRun', p: {} };
     if (spk.mode !== 'idle' && (cur.name !== 'quiz' || !quiz || quiz.items[quiz.i] !== spk.it)) spkStop();
     if (sto && cur.name !== 'story') stoStop();
+    if (cur.name !== 'valleyRun') SG.valley.stop();
     if (mk && cur.name !== 'mikuji') { clearTimeout(mk.timer); mk = null; }
     if (mi && !['mensetsuRun', 'mensetsuRes'].includes(cur.name)) miClear(); // 面接の内容は残さない
     glowSync();
@@ -1346,7 +1378,7 @@
   const FEATS = [
     { ic: 'book', t: '勉強', d: '解説を読んで、問題をとく！', f: 'ヒントはぼくにまかせて…', face: 'smile', hue: 'var(--c-ma)' },
     { ic: 'timer', t: 'タイマー', d: 'ホームの大きなボタンでスタート', f: 'アプリを離れると自動で一時停止…', face: 'fight', hue: 'var(--ok)' },
-    { ic: 'cal', t: 'スケジュール', d: '1日の予定を5つまで', f: '勉強のリズムを作ろう…', face: 'wink', hue: 'var(--c-ja)' },
+    { ic: 'cal', t: 'スケジュール', d: '1日の予定を15こまで', f: '勉強のリズムを作ろう…', face: 'wink', hue: 'var(--c-ja)' },
     { ic: 'chart', t: '苦手率', d: '苦手をグラフでチェック', f: 'まちがえた問題は次に復習…', face: 'smug', hue: 'var(--c-en)' },
     { ic: 'flame', t: 'レベル', d: '勉強とログインで経験値ゲット', f: 'Bランク以上で応用モードも…', face: 'sparkle', hue: '#ff6a5c' },
     { ic: 'gear', t: '設定', d: '色やサウンドは右上の歯車から', f: '好きな色にしてね…', face: 'love', hue: 'var(--ac)' }
@@ -1684,6 +1716,7 @@
         <button data-act="nav" data-to="weak"><span class="qi">${ICON.chart}</span><b>苦手を見る</b><span>苦手率</span></button>
         <button data-act="nav" data-to="schedule"><span class="qi">${ICON.cal}</span><b>予定</b><span>${nn ? `${nn.now ? 'いま' : 'つぎ'}：${esc(nn.s.name)}` : '1日の予定'}</span></button>
       </div>
+      ${SG.valley.card()}
       ${nn ? `<section class="card tight"><div class="row"><span class="sdot" style="background:${nn.s.color};width:12px;height:36px;border-radius:6px"></span><div class="grow"><div class="sub">${nn.now ? 'いまの予定' : 'つぎの予定'}</div><b>${esc(nn.s.name)}</b></div><span class="tag ${nn.now ? 'ac' : ''}">${hm(nn.s.start)}〜${hm(nn.s.end)}</span></div></section>` : ''}
       <div class="sec-title">苦手な単元</div>
       ${weakUnits.length ? weakUnits.map(({ u, w }) => `<button class="list-btn" data-act="weakUnit" data-u="${u.id}"><span class="unit-ico" style="background:${subColor(u.sub)};color:${subInk(u.sub)};width:36px;height:36px;font-size:14px">${SG.SUBJ[u.sub].short}</span><span class="grow"><b style="display:block">${esc(SG.UNIT_NAMES[u.id])}</b><span class="sub">${uSubName(u)}・${SG.gradeLabel(u)}${wrongOf(u.id).length ? `・復習 ${wrongOf(u.id).length}問` : ''}</span></span><span class="pc ${pcCls(w)}" style="font-weight:900">${w}%</span>${ICON.chev}</button>`).join('') : `<div class="card empty">${fuwa('スタディーズをプレイすると、苦手な単元がここに出るよ…', 'question', 'sm')}</div>`}
@@ -2493,12 +2526,16 @@
 
   // ================= timer screen =================
   const RING_C = 2 * Math.PI * 108;
+  // カウントダウンの残り（1秒未満は切り上げ）
+  const cdOn = () => { const a = T.a; return a ? !!(a.cd && !a.cdDone) : S.timer.mode === 'cd'; };
+  const cdLeft = () => { const a = T.a; return a ? Math.max(0, a.cd - T.elapsed() + 999) : cdMin() * 60000; };
   function ringPct() {
+    if (cdOn()) { const a = T.a; return a ? Math.min(1, T.elapsed() / a.cd) : 0; }
     const a = T.a; const loc = a ? a.loc : S.timer.loc;
     if (loc === 'home' && S.timer.target) return Math.min(1, T.dayLoc(recDay(), 'home') / (S.timer.target * 60000));
     return (T.elapsed() % 3600000) / 3600000;
   }
-  const isTargetDone = () => { const a = T.a; const loc = a ? a.loc : S.timer.loc; return loc === 'home' && S.timer.target && T.dayLoc(recDay(), 'home') >= S.timer.target * 60000; };
+  const isTargetDone = () => { if (cdOn()) return false; const a = T.a; const loc = a ? a.loc : S.timer.loc; return loc === 'home' && S.timer.target && T.dayLoc(recDay(), 'home') >= S.timer.target * 60000; };
   function targetLine() {
     const a = T.a; const loc = a ? a.loc : S.timer.loc;
     if (loc !== 'home' || !S.timer.target) return '';
@@ -2548,12 +2585,14 @@
       <section class="card">
         ${cpShow ? cpDuo(a) : ''}
         <div class="seg loc-seg" role="radiogroup" aria-label="勉強する場所">${LOCS.map(l => `<button role="radio" aria-checked="${loc === l.id}" class="${loc === l.id ? 'on ac' : ''}" data-act="loc" data-v="${l.id}" ${a ? 'disabled' : ''}>${ICON[l.icon]}${l.name}</button>`).join('')}</div>
+        <div class="seg tm-seg" role="radiogroup" aria-label="時間のはかり方">${[['sw', 'ストップウォッチ'], ['cd', 'タイマー']].map(([v, l]) => { const on = (a ? (a.cd ? 'cd' : 'sw') : S.timer.mode) === v; return `<button role="radio" aria-checked="${on}" class="${on ? 'on' : ''}" data-act="tmode" data-v="${v}" ${a ? 'disabled' : ''}>${l}</button>`; }).join('')}</div>
+        ${!a && S.timer.mode === 'cd' ? `<div class="cd-set"><button class="icon-btn" data-act="cdm" data-d="-5" aria-label="5分へらす">−</button><div class="cd-ps">${CD_LIST.map(m => `<button class="chip ${cdMin() === m ? 'on' : ''}" data-act="cdset" data-v="${m}">${m}分</button>`).join('')}</div><button class="icon-btn" data-act="cdm" data-d="5" aria-label="5分ふやす">＋</button></div>` : ''}
         ${modeChips(a)}
         ${S.couple.p || S.couple.intro ? `<button class="cp-link" data-act="nav" data-to="couple">${ICON.heart.replace('class="ic"', 'class="ic" style="width:13px;height:13px;vertical-align:-2px;fill:currentColor"')} カップルモードの設定・相手のプロフィール</button>` : ''}
         ${a ? '<p class="sub" style="text-align:center;margin:8px 0 0">計測中は場所やモードを変えられないよ</p>' : jukuHint ? `<p class="sub" style="text-align:center;margin:8px 0 0">${jukuHint}</p>` : ''}
         <div class="clock">
           <svg viewBox="0 0 240 240" aria-hidden="true"><circle class="trk" cx="120" cy="120" r="108"/><circle class="prg ${isTargetDone() ? 'done' : ''}${cpShow ? ' cp' : ''}" data-t="ring" cx="120" cy="120" r="108" stroke-dasharray="${RING_C}" stroke-dashoffset="${RING_C * (1 - ringPct())}"/></svg>
-          <div class="in"><span class="lbl">${a ? `${LOC[a.loc].name}で勉強中` : 'この回の時間'}</span><span class="big" data-t="el">${SG.fmtClock(T.elapsed())}</span><span class="lbl">${rd === today() ? '今日' : `${md(rd)}`}の合計 <b data-t="rtot">${SG.fmtDur(T.dayTotal(rd))}</b></span><span class="st">${a ? (running ? '<span class="tag ok">● 計測中</span>' : '<span class="tag warn">一時停止中</span>') : '<span class="tag">停止中</span>'}${(a ? a.night : S.timer.night) ? `<span class="tag night">${ICON.moon}徹夜</span>` : ''}</span></div>
+          <div class="in"><span class="lbl">${cdOn() ? (a ? `${LOC[a.loc].name}で勉強中・のこり` : 'タイマー') : a ? `${LOC[a.loc].name}で勉強中` : 'この回の時間'}</span>${cdOn() ? `<span class="big" data-t="cd">${SG.fmtClock(cdLeft())}</span>` : `<span class="big" data-t="el">${SG.fmtClock(T.elapsed())}</span>`}<span class="lbl">${rd === today() ? '今日' : `${md(rd)}`}の合計 <b data-t="rtot">${SG.fmtDur(T.dayTotal(rd))}</b></span><span class="st">${a ? (running ? '<span class="tag ok">● 計測中</span>' : '<span class="tag warn">一時停止中</span>') : '<span class="tag">停止中</span>'}${(a ? a.night : S.timer.night) ? `<span class="tag night">${ICON.moon}徹夜</span>` : ''}</span></div>
         </div>
         ${(a ? a.night : S.timer.night) ? `<p class="night-note">${a ? `<span data-t="nc">${ncLine()}</span>` : `${ICON.moon}<span>夜おそく（朝${NIGHT_H}時まで）に始めた勉強は、前の日の記録になるよ。1時間ごとに「起きてる？」の確認が出るよ</span>`}</p>` : ''}
         ${loc === 'home' ? `<div class="target"><button class="icon-btn" data-act="tgt" data-d="-15" aria-label="目標を15分へらす">−</button><div style="text-align:center"><div class="sub">家での目標時間</div><b>${S.timer.target ? SG.fmtDur(S.timer.target * 60000) : 'なし'}</b></div><button class="icon-btn" data-act="tgt" data-d="15" aria-label="目標を15分ふやす">＋</button></div><p class="sub" style="text-align:center;margin:-4px 0 12px" data-t="tpct">${targetLine()}</p>` : `<p class="sub" style="text-align:center;margin:0 0 12px">目標時間は「家」を選んだときだけ設定できるよ</p>`}
@@ -2563,6 +2602,7 @@
         </div>
         <p class="sub" style="text-align:center;margin:10px 0 0">アプリを離れると自動で一時停止、もどると再開するよ</p>
       </section>
+      ${SG.sleep.card()}
       <section class="card">
         <div class="grid3">
           <div class="stat"><b>${av === null ? '—' : SG.fmtDur(av)}</b><span>${T.avgDays() > 1 ? '直近' + T.avgDays() + '日平均' : '平均'}</span></div>
@@ -2577,12 +2617,17 @@
       </section>
       ${logs.length ? `<section class="card"><h2>さいきんの記録</h2>${logs.map((l, i) => `<button class="log-row" data-act="rcard" data-i="${S.timer.sessions.length - 1 - i}" aria-label="${md(l.d)}の記録カードを見る"><span class="qi" style="color:${l.cp ? 'var(--cp)' : 'var(--ac)'};width:22px;height:22px">${l.cp ? ICON.heart : ICON[LOC[l.loc].icon]}</span><span class="grow">${md(l.d)}　${LOC[l.loc].name}${l.n ? ` <span class="tag night">${ICON.moon}徹夜</span>` : ''}${l.cp ? ` <span class="tag cp">${esc(l.pn || 'カップル')}と</span>` : ''}</span><b>${SG.fmtDur(l.ms)}</b>${ICON.chev}</button>`).join('')}<p class="sub" style="margin:8px 2px 0">タップすると記録カードが見られるよ</p></section>` : ''}`;
     return {
-      html: layout({ title: '勉強タイマー', body }), docTitle: 'タイマー',
+      html: layout({ title: '勉強タイマー', right: `<button class="icon-btn" data-act="slpGo" aria-label="スリープモードにする">${ICON.moon}</button><button class="icon-btn" data-act="nav" data-to="settings" aria-label="設定">${ICON.gear}</button>`, body }), docTitle: 'タイマー',
       h: {
         loc(b) { if (T.a) return; S.timer.loc = b.dataset.v; save(); render(); },
         tgt(b) { let v = (S.timer.target || 0) + (+b.dataset.d); v = Math.max(0, Math.min(600, v)); S.timer.target = v; save(); render(); },
         tstart() { timerStart(false); },
         tstop() { tryStop(); },
+        tmode(b) { if (T.a) return; S.timer.mode = b.dataset.v; save(); beep('tap'); render(); },
+        cdm(b) { if (T.a) return; S.timer.cdMin = Math.max(5, Math.min(180, cdMin() + (+b.dataset.d))); save(); render(); },
+        cdset(b) { if (T.a) return; S.timer.cdMin = +b.dataset.v; save(); beep('tap'); render(); },
+        slpGo() { SG.sleep.open(false); },
+        slpSet() { SG.sleep.settings(); },
         tnight() { if (T.a) return; nightToggle(); },
         tcp() { if (T.a) return; cpToggle(); },
         rcard(b) { const r = S.timer.sessions[+b.dataset.i]; if (r) recordCard(r); }
@@ -2977,7 +3022,8 @@
   }
 
   // ================= schedule =================
-  const SLOT_COLORS = ['#3d8bff', '#e76624', '#00a888', '#9b6bff', '#e24d8b', '#d28e05'];
+  const SLOT_MAX = 15; // 予定の数（v1.5.0 で5から15に）
+  const SLOT_COLORS = ['#3d8bff', '#e76624', '#00a888', '#9b6bff', '#e24d8b', '#d28e05', '#0a9ac2', '#c8453b', '#5a9e2f', '#5b6ee8', '#b04fc4', '#8a6d4b', '#4b7f8c', '#c25a86', '#6b7687'];
   const PXH = 46;
   function schedule() {
     const sl = S.schedule.slots.slice().sort((a, b) => a.start - b.start);
@@ -2988,8 +3034,8 @@
     tl += `<div class="now" style="top:${nm / 60 * PXH}px" aria-hidden="true"></div>`;
     const nn = slotNowNext();
     const body = `
-      ${fuwa(sl.length ? (nn ? `${nn.now ? 'いまは' : 'つぎは'}「${nn.s.name}」の時間だよ…` : '今日の予定はおわりだよ…おつかれさま…') : '夜の0時から始まる1日の予定を作ろう…スロットは5つまでだよ…', sl.length ? 'smile' : 'normal', 'sm')}
-      <div class="row between" style="margin:6px 0 10px"><span class="sub">スロット ${sl.length} / 5</span><button class="btn sm primary" data-act="add" ${sl.length >= 5 ? 'disabled' : ''}>${ICON.plus}スロットを追加</button></div>
+      ${fuwa(sl.length ? (nn ? `${nn.now ? 'いまは' : 'つぎは'}「${nn.s.name}」の時間だよ…` : '今日の予定はおわりだよ…おつかれさま…') : `夜の0時から始まる1日の予定を作ろう…スロットは${SLOT_MAX}こまでだよ…`, sl.length ? 'smile' : 'normal', 'sm')}
+      <div class="row between" style="margin:6px 0 10px"><span class="sub">スロット ${sl.length} / ${SLOT_MAX}</span><button class="btn sm primary" data-act="add" ${sl.length >= SLOT_MAX ? 'disabled' : ''}>${ICON.plus}スロットを追加</button></div>
       ${sl.length ? `<section class="card tight">${sl.map(s => `<button class="list-btn" data-act="edit" data-id="${s.id}" style="margin-bottom:6px"><span class="sdot" style="background:${s.color};width:8px;height:30px;border-radius:4px"></span><span class="grow"><b>${esc(s.name)}</b><span class="sub" style="display:block">${hm(s.start)} 〜 ${hm(s.end)}（${SG.fmtDur((s.end - s.start) * 60000)}）</span></span>${ICON.chev}</button>`).join('')}</section>` : ''}
       <section class="card" style="padding:16px 12px 16px 8px"><h2 style="padding-left:8px">${ICON.cal}1日のタイムライン（0:00〜24:00）</h2><div id="tlwrap" style="max-height:440px;overflow:auto;padding:10px 0"><div class="tl" style="height:${24 * PXH}px">${tl}</div></div></section>`;
     return {
@@ -3017,7 +3063,7 @@
       const clash = S.schedule.slots.find(x => x.id !== d.id && st < x.end && x.start < en);
       if (clash) { err.textContent = `「${clash.name}」と時間が重なっているよ`; return true; }
       const obj = { id: d.id, name, start: st, end: en, color };
-      if (isNew) { if (S.schedule.slots.length >= 5) { err.textContent = 'スロットは5つまでだよ'; return true; } S.schedule.slots.push(obj); } else Object.assign(s, obj);
+      if (isNew) { if (S.schedule.slots.length >= SLOT_MAX) { err.textContent = `スロットは${SLOT_MAX}こまでだよ`; return true; } S.schedule.slots.push(obj); } else Object.assign(s, obj);
       save(); beep('tap'); toast(isNew ? 'スロットを追加したよ' : '保存したよ'); render(); return false;
     } }];
     if (!isNew) btns.push({ label: '削除', cls: 'danger', act: () => { S.schedule.slots = S.schedule.slots.filter(x => x.id !== d.id); save(); toast('削除したよ'); render(); } });
@@ -3192,7 +3238,7 @@
   const schById = id => {
     if (!id) return null;
     if (String(id).indexOf('cu-') === 0) return customList().find(s => s.id === id) || null;
-    if (!schMap) { schMap = new Map(); SCH_LIST().forEach(s => schMap.set(s.id, s)); }
+    if (!schMap) { schMap = new Map(); SCH_LIST().concat(PREFS.flatMap(p => p.gone || [])).forEach(s => schMap.set(s.id, s)); } // gone：前の版で登録した、いまはリストにない学校
     return schMap.get(id) || null;
   };
   const prefShortOf = s => (s.custom ? (s.area || '自分で登録') : prefById(s.pref).short);
@@ -3430,7 +3476,7 @@
     const infoHtml = regs.length ? `<div class="sec-title">${ICON.school}志望校の学科と入試の教科</div>
       <section class="card tight xs-info">${regs.map(({ x, i }) => `<div class="xs-ir"><span class="xs-rk r${i + 1}">${i + 1}</span><div class="xs-im">
           <b>${esc(schLabel(x))}</b>
-          ${x.f ? `<p class="xs-fe"><span class="tag xs-f">特色</span><span><b>${esc(x.f.d)}</b>：${esc(x.f.t)}</span></p>` : ''}
+          ${x.f ? `<p class="xs-fe"><span class="tag xs-f">特色</span><span>${x.f.d ? `<b>${esc(x.f.d)}</b>：` : ''}${esc(x.f.t)}</span></p>` : ''}
           <p class="xs-sj">${ICON.pen}<span>入試の教科：${schSubjLong(x)}</span></p>
           ${x.subj && x.memo ? `<p class="xs-mm">${esc(x.memo)}</p>` : ''}
           ${x.note ? `<p class="xs-nt">※${esc(x.note)}</p>` : ''}
@@ -3508,7 +3554,7 @@
     const row = s => {
       const at = ids.indexOf(s.id); const mine = at === slot; const other = at >= 0 && !mine;
       return `<button class="xs-row${mine ? ' on' : ''}${other ? ' taken' : ''}" data-act="pick" data-id="${s.id}"${other ? ' disabled' : ''} aria-label="${esc(schLabel(s))}${other ? `（${RANK_TXT[at]}に登録ずみ）` : ''}">
-          <span class="xs-rn"><b>${esc(s.n)}</b>${s.d ? `<small>${esc(s.d)}</small>` : ''}<span class="xs-tags">${s.k === 'kosen' || s.k === 'nat' ? schKindTag(s) : ''}${schSubjTag(s)}${s.f ? '<span class="tag xs-f">特色</span>' : ''}${other ? `<span class="tag">${RANK_TXT[at]}</span>` : ''}${mine ? `<span class="tag ok">${RANK_TXT[slot]}</span>` : ''}</span>${s.note ? `<small class="xs-rnote">※${esc(s.note)}</small>` : ''}</span>
+          <span class="xs-rn"><b>${esc(s.n)}</b>${s.d ? `<small>${esc(s.d)}</small>` : ''}<span class="xs-tags">${s.k === 'kosen' || s.k === 'nat' ? schKindTag(s) : ''}${schSubjTag(s)}${s.f && s.custom ? '<span class="tag xs-f">特色</span>' : ''}${other ? `<span class="tag">${RANK_TXT[at]}</span>` : ''}${mine ? `<span class="tag ok">${RANK_TXT[slot]}</span>` : ''}</span>${s.f && !s.custom ? `<small class="xs-rf">${esc(s.f.t)}</small>` : ''}${s.note ? `<small class="xs-rnote">※${esc(s.note)}</small>` : ''}</span>
           <span class="xs-rv">${schDevTxt(s)}</span>
         </button>`;
     };
@@ -4540,7 +4586,7 @@
               const id = me.id, d = cloud.doc, nm = me.name;
               clearTimeout(cloud.timer); cloud.doc = null; cloud.lastStr = null; cloud.dirty = false;
               me = null; S = DEF(); quiz = null; tut = null; hist = []; sesSet(null);
-              SG.store.removeAccount(id);
+              SG.store.removeAccount(id); SG.sleep.purge(id);
               if (d && typeof d.delete === 'function') d.delete().catch(() => {});
               ACC.list = ACC.list.filter(a => a.id !== id); ACC.del.push(id); if (ACC.keep === id) ACC.keep = null; regSave();
               auth = authInit(); cur = { name: 'title', p: {} }; render(); toast(`${nm} のアカウントを削除したよ`); return false;
@@ -4728,7 +4774,7 @@
   }
 
   // ================= boot =================
-  const SCREENS = { title: titleScr, login: loginScr, signup: signupScr, terms: termsScr, tutorial, home, study, understand, quiz: quizScreen, result, weak, weakUnit, timer, schedule, settings, profile: profileScr, exam: examScr, mensetsu, mensetsuRun, mensetsuRes, examIntro, examSchool, examWarn, examRun, examResult, goWarn, goNext, goResult, couple, coupleIntro, story: storyScr, mikuji: mikujiScr };
+  const SCREENS = { title: titleScr, login: loginScr, signup: signupScr, terms: termsScr, tutorial, home, study, understand, quiz: quizScreen, result, weak, weakUnit, timer, schedule, settings, profile: profileScr, exam: examScr, mensetsu, mensetsuRun, mensetsuRes, examIntro, examSchool, examWarn, examRun, examResult, goWarn, goNext, goResult, couple, coupleIntro, story: storyScr, mikuji: mikujiScr, valley: p => SG.valley.menu(p), valleyRun: () => SG.valley.runScr() };
   // 「ログインしたままにする」のアカウント、またはこのタブでログイン中のアカウントに自動で入る
   (function autoLogin() {
     const id = ACC.keep || sesGet(); const a = id && accFind(id);
@@ -4759,5 +4805,9 @@
       } catch (e) { /* ignore */ }
     });
   }
+  // 経験値をもらう（レベルが上がったら、新しいレベルを返す）
+  const gainXp = xp => { const b = myLv(); S.lv.exp += Math.max(0, xp || 0); const l = myLv(); return l > b ? l : 0; };
+  // 別のファイル（スリープモード・ふわりんバレー）で使う部品
+  SG.kit = { state: () => S, me: () => me, scr: () => cur.name, T, LOC, ICON, NATIVE, nat, RM, EASE, EASE_OUT, SPRING, esc, fuwa, faceSrc, anim, save, beep, toast, modal, layout, go, back, render: () => render(), gainXp, avatar: size => avatarHtml({ size, noDeco: true }) };
   SG.app = { spkPartial: t => SPK.partial(t), go, state: () => S, T, startQuiz, checkLogin, qitem: () => (quiz ? quiz.items[quiz.i] : null), lvInfo, nativeBack, nativePause, netChange: v => netSet(v, 'nat') };
 })(SG);
