@@ -464,11 +464,11 @@ ${d}`, a: p, ch: R.sample(TOKU.filter((x, j) => j !== k).map(x => x[0]), 3), hin
     ['世界の6つの大陸のうち、いちばん大きい大陸はどれですか。', 'ユーラシア大陸', ['アフリカ大陸', '北アメリカ大陸', 'オーストラリア大陸'], '世界', '六大陸は、ユーラシア・アフリカ・北アメリカ・南アメリカ・オーストラリア・南極。']
   ];
   more(SOG, 'e-so-civ', facts(CV));
-})(window.SG);
+})(SG);
 
 // 小学生の単元の問題数を、つくった問題の数に合わせる
 (function (SG) {
   'use strict';
   const G = { ja: SG.kokuGen, ma: SG.mathGen, en: SG.engGen, sc: SG.sciGen, so: SG.socGen };
   (SG.UNITS || []).forEach(u => { if (!u.elem) return; const g = G[u.sub] && G[u.sub][u.id]; if (g && g.count) u.n = g.count; });
-})(window.SG);
+})(SG);

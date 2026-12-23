@@ -1,4 +1,4 @@
-/* Study Go — 高校（Beta）英語
+/* Study Go — 高校英語（追加の問題は hs2-en.js）
    英文法13単元・語彙／熟語・長文読解・会話／英作文 */
 (function (SG) {
   'use strict';
@@ -29,6 +29,7 @@
     const sent = cap(body.replace(/_/g, ' ')) + end;
     return { tag: '並べかえ', inp: 'en', w: 'order', mode: 'order', q: `日本語に合うように、語句を並べかえなさい。\n${ja}`, a: sent, order: tokens, exp: sent + (pt ? `\n${pt}` : '') };
   };
+  SG.HS.en = { C, D, W, O }; // 追加の問題（hs2-en.js）でも使う
   const U = (id, hint, c, w, o, extra) => SG.HS.unit('en', id, Object.assign({ hint, facts: c.map(C).concat(w.map(W), o.map(O)) }, extra || {}));
 
   // ---------- 品詞・文型 ----------
@@ -111,7 +112,7 @@
     `You ___ have studied harder. Then you would have passed.|should|must/can/would|もっと勉強すべきだったのに。そうすれば合格していただろう。|should have＋過去分詞「〜すべきだったのに（しなかった）」。`,
     `You ___ have bought it. I already had one.|needn't|mustn't/can't/won't|それを買う必要はなかったのに。もう持っていたよ。|need not have＋過去分詞「〜する必要はなかったのに」。`,
     `You ___ not park here.|must|need/have/will|ここに駐車してはいけない。|must not「〜してはいけない（禁止）」。`,
-    `You ___ to see a doctor.|ought|should/must/had|医者にみてもらうべきだ。|ought to＋原形「〜すべきだ」。`,
+    `You ___ to see a doctor.|ought|should/must/can|医者にみてもらうべきだ。|ought to＋原形「〜すべきだ」。`,
     `You ___ better go home now.|had|would/should/have|もう家に帰ったほうがいい。|had better＋原形「〜したほうがよい」。`,
     `You had better ___ late again.|not be|be not/don't be/not to be|二度と遅刻しないほうがいい。|had better の否定は had better not＋原形。`,
     `I ___ rather stay home than go out.|would|had/should/will|出かけるより家にいたい。|would rather A than B「B するより A したい」。`,
@@ -531,6 +532,7 @@
     });
     return out;
   }
+  SG.HS.en.vocab = vocab;
   SG.HS.unit('en', 'h-e-vocab', { hint: '単語は意味とつづりをセットで覚えよう…', facts: vocab(WORDS, '重要単語').concat(vocab(IDIOMS, '重要熟語')) });
 
   // ---------- 長文読解・英文解釈 ----------

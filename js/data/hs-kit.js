@@ -1,4 +1,5 @@
-/* Study Go — 高校（Beta）知識問題の共通部品
+/* Study Go — 高校の知識問題の共通部品
+   SG.HS.more(教科, 単元id, spec) … 同じ書き方で、前からある問題の後ろに足す（番号は変わらない）
    SG.HS.unit(教科, 単元id, { sets, facts, calc, tag, hint })
    sets  : 用語と説明のペア。[用語, 説明, 読み（あれば記述でも答えられる）, グループ]
            qa（用語 → 説明）と qb（説明 → 用語）の2方向で出す。dir: 'a' / 'r' で片方だけ
@@ -48,8 +49,7 @@
     return o;
   }
 
-  function unit(sub, id, spec) {
-    const map = SG[GEN[sub]] = SG[GEN[sub]] || {};
+  function itemsOf(id, spec) {
     const tag = spec.tag || (SG.UNIT[id] && (SG.UNIT[id].short || SG.UNIT[id].name)) || '', hint = spec.hint || '学んだことを思い出そう…';
     const items = [];
     (spec.sets || []).forEach(set => set.list.forEach((p, j) => {
@@ -58,6 +58,11 @@
     }));
     (spec.facts || []).forEach(f => items.push({ k: 'f', f, tag, hint }));
     (spec.calc || []).forEach(([fn, times, tg]) => { for (let n = 0; n < (times || 1); n++) items.push({ k: 'g', fn, tag: tg || tag }); });
+    return items;
+  }
+
+  function unit(sub, id, spec) {
+    const map = SG[GEN[sub]] = SG[GEN[sub]] || {}, items = itemsOf(id, spec);
     const order = SG.makeR(SG.hashStr(id + ':hs')).shuffle(items.map((_, k) => k));
     const L = items.length;
     map[id] = (i, R) => build(items[order[i % L]], R);
@@ -66,5 +71,14 @@
     return L;
   }
 
-  SG.HS = { unit, COUNT, uniq, fill };
+  function more(sub, id, spec) {
+    const map = SG[GEN[sub]], n = COUNT[id], base = map[id], items = itemsOf(id, spec), L = n + items.length;
+    const order = SG.makeR(SG.hashStr(id + ':hs2')).shuffle(items.map((_, k) => k));
+    map[id] = (i, R) => { const k = i % L; return k < n ? base(k, R) : build(items[order[k - n]], R); };
+    COUNT[id] = L;
+    if (SG.UNIT[id]) SG.UNIT[id].n = L;
+    return L;
+  }
+
+  SG.HS = { unit, more, COUNT, uniq, fill };
 })(SG);
