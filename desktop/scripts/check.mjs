@@ -8,7 +8,7 @@ const cmd = (method, params) => new Promise(r => { wait[++id] = r; ws.send(JSON.
 const ev = async (expression, userGesture = true) => { const r = await cmd('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture }); if (r.result?.exceptionDetails) throw new Error(expression.slice(0, 80) + ' → ' + (r.result.exceptionDetails.exception?.description || '')); return r.result?.result?.value; };
 const click = async (sel, ms = 350) => { await ev(`document.querySelector(${JSON.stringify(sel)}).click()`); await sl(ms); }; const has = sel => ev(`!!document.querySelector(${JSON.stringify(sel)})`);
 const OUT = {}; const M = '.modal-bg:not(.closing) .btn'; const shut = async () => { for (let i = 0; i < 6 && await has(M); i++) await click(await has(M + '.primary') ? M + '.primary' : M, 450); };
-await cmd('Runtime.enable'); let t = 0; for (; t < 120 && !(await has('[data-act="guest"], [data-act="nav"]')); t++) await sl(500); // はじめての起動はおそいことがある
+await cmd('Runtime.enable'); let t = 0; for (; t < 120 && !(await has('#app [data-act]')); t++) await sl(500); // はじめての起動はおそいことがある
 OUT.wait = (t / 2) + '秒'; if (t === 120) console.log('画面が出ません:', await ev('JSON.stringify([location.href, document.readyState, typeof SG, document.body && document.body.innerText.slice(0, 200)])'), errs.join(' | ').slice(0, 500)); await sl(1200);
 OUT.ua = (await ev('navigator.userAgent')).match(/\(([^)]*)\).*?(Chrome\/\S+)/).slice(1).join(' ');
 if (again) OUT.kept = await ev(`JSON.stringify(localStorage).includes('ゆき')`);
