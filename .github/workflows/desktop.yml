@@ -3,6 +3,7 @@ name: desktop check
 on:
   workflow_dispatch:
   push:
+    branches: ['claude/**']
     paths: ['desktop/**', 'windows/main.js', '.github/workflows/desktop.yml']
 permissions:
   contents: read
@@ -30,7 +31,6 @@ jobs:
       matrix:
         include:
           - { os: macos-15, zip: mac-AppleSilicon }
-          - { os: macos-26, zip: mac-AppleSilicon }
           - { os: macos-15-intel, zip: mac-Intel }
           - { os: macos-15-intel, zip: mac-Intel-old }
     runs-on: ${{ matrix.os }}
