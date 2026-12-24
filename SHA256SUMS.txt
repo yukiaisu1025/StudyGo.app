@@ -1,0 +1,11 @@
+673b9e40dbe8fed02db2440cee81b943dc93df7c4b9c04853b50414dfba54423  StudyGo-1.5.0-linux-arm64.AppImage
+ac49a9ec37d8dc098a9567cbb7dc1bc409ad68049572c40c3572ae49ef374e92  StudyGo-1.5.0-linux-arm64.deb
+af903c0c1ad8baa3309d204f1562aafbd505bd17def02bf5c1bd6b89e9110532  StudyGo-1.5.0-linux-arm64.rpm
+12b8c7fc781d5c3193b7a9581c41d94847d3077e3b5ae924284bc85550482094  StudyGo-1.5.0-linux-arm64.tar.xz
+a59a0bfcfbd0594034c0c0eb6544be20addb415aee28a6527f1bde0476333bea  StudyGo-1.5.0-linux-armv7l.AppImage
+5c818c61f7de8cc8e4eaa545badb92eb049d6879b0cd053f0952ae80ed687a9a  StudyGo-1.5.0-linux-armv7l.deb
+380dab5af8dcf5c40c0bcb9b39606e23a49501a4441c1a8b73ab7b86e258e795  StudyGo-1.5.0-linux-armv7l.tar.xz
+c3a9b132056a3a84a06679adc1d3dbc9cef2a2d8104991ff4ff88ee08c6ed576  StudyGo-1.5.0-linux-x64.AppImage
+9d001e418b031ffe42c334f77178e7076ecadaa88dd3cb3e108c3bdc529f88eb  StudyGo-1.5.0-linux-x64.deb
+2480d1d13c7743ec3b64483a7f63c1f0d0fd5d3abdda823e92946a9649ee544b  StudyGo-1.5.0-linux-x64.rpm
+0e3ee2a1ecdcaf090738074baac1c279985592d3325d6d678527dbb27641c2c8  StudyGo-1.5.0-linux-x64.tar.xz
