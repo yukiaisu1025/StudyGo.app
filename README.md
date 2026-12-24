@@ -78,7 +78,7 @@
 
 `desktop/` に、macOS 版と Linux 版（Electron）を作るスクリプトがあります。アプリの本体（`main.js`）は Windows 版と同じものを使います。
 
-- つくり方：`cd desktop && npm ci` のあと、`npm run mac`（`rcodesign` が必要。Linux でも Mac でも作れる）、`npm run linux`（`squashfs-tools`・`dpkg-deb`・`rpm` が必要）。できたファイルは `desktop/dist/` に入ります。同じソースからは、いつ作っても同じファイルになります。
+- つくり方：`cd desktop && npm ci` のあと、`npm run mac`（`rcodesign`・`advancecomp` が必要。Linux でも Mac でも作れる）、`npm run linux`（`squashfs-tools`・`dpkg-deb`・`rpm` が必要）。できたファイルは `desktop/dist/` に入ります。同じソースからは、いつ作っても同じファイルになります。
 - macOS：Apple シリコン（M1 以降）用・Intel 用（どちらも macOS 11 以降）・古い Intel 用（macOS 10.13〜10.15）の3つの zip。App Store には出していないので、はじめて開くときに「開けません」と出ます。「システム設定」→「プライバシーとセキュリティ」→「このまま開く」で開けます（macOS 14 以前は、アプリを右クリック →「開く」でもよい）。
 - Linux：AppImage（どの Linux でも、入れずに開ける）・deb（Ubuntu・Debian・Linux Mint・Raspberry Pi OS など）・rpm（Fedora・openSUSE・RHEL など）・tar.xz（Arch など、そのほかすべて。`install.sh` つき）。64bit の Intel／AMD（x64）・64bit の ARM（arm64）・32bit の ARM（armv7l）用。glibc 2.25 以降（Ubuntu 18.04・Debian 10・RHEL 8 以降）で動きます。32bit の Intel の Linux と、Alpine など musl を使う Linux では Electron が動かないので、ブラウザ版を使います。
 - Electron は 37.10.3（古い Intel の Mac 用だけ 22.3.27）。Windows 版と同じく、開くのはアプリの中の画面だけで、マイク・カメラなども使いません。

@@ -1,7 +1,7 @@
 // macOS アプリを作る（Linux でも Mac でも動く）。 node scripts/mac.mjs [arm64|x64|old …]
 //   arm64 … Apple シリコン（M1 以降）・macOS 11 以降   x64 … Intel・macOS 11 以降   old … Intel・macOS 10.13〜10.15
 // App Store には出さないので、署名は「アドホック署名」（お金のかからない署名）。rcodesign が必要（cargo install apple-codesign）。
-import { mkdirSync, rmSync, cpSync, readFileSync, writeFileSync, readdirSync, renameSync, copyFileSync, existsSync } from 'node:fs';
+import { mkdirSync, rmSync, cpSync, readFileSync, writeFileSync, readdirSync, renameSync, copyFileSync, existsSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { NEW, OLD, desk, dist, work, version, electron, appAsar, fuses, stamp, run, report } from './common.mjs';
@@ -48,5 +48,7 @@ for (const t of want) {
   const out = join(dist, `StudyGo-${version}-${tag}.zip`); rmSync(out, { force: true });
   const list = execFileSync('find', [`${NAME}.app`], { cwd: dir }).toString().split('\n').filter(Boolean).sort().join('\n') + '\n';
   execFileSync('zip', ['-9', '-q', '-X', '-y', out, '-@'], { cwd: dir, input: list, env: { ...process.env, TZ: 'UTC' } });
+  // GitHub に置けるのは1つ 100MB まで。こえたときは、中身はそのままで、もっと強く圧縮し直す（advancecomp が必要。2〜3分かかる）
+  if (statSync(out).size > 100 * 1024 * 1024) execFileSync('advzip', ['-z', '-3', '-q', out], { stdio: 'inherit' });
   report(out); if (process.env.KEEP) { rmSync(join(process.env.KEEP, t), { recursive: true, force: true }); cpSync(dir, join(process.env.KEEP, t), { recursive: true, verbatimSymlinks: true }); }
 }
